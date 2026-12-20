@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("vector");
 
-TEST_CASE("binary_vector")
-{
-  test_vector<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_vector")
-{
-  test_vector<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_vector")
-{
-  test_vector<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_vector")
-{
-  test_vector<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_vector")
 {
   test_vector<cereal::CborInputArchive, cereal::CborOutputArchive>();

@@ -30,13 +30,6 @@
 #ifndef CEREAL_TYPES_BOOST_VARIANT_HPP_
 #define CEREAL_TYPES_BOOST_VARIANT_HPP_
 
-//! @internal
-#if defined(_MSC_VER) && _MSC_VER < 1911
-#define CEREAL_CONSTEXPR_LAMBDA
-#else // MSVC 2017 or newer, all other compilers
-#define CEREAL_CONSTEXPR_LAMBDA constexpr
-#endif
-
 #include "cereal/cereal.hpp"
 #include <boost/variant/variant_fwd.hpp>
 #include <boost/variant/static_visitor.hpp>
@@ -61,33 +54,6 @@ namespace cereal
     };
 
     //! @internal
-    template <class Archive, class T>
-    struct LoadAndConstructLoadWrapper
-    {
-      using ST = typename std::aligned_storage<sizeof(T), CEREAL_ALIGNOF(T)>::type;
-
-      LoadAndConstructLoadWrapper() :
-        construct( reinterpret_cast<T *>( &st ) )
-      { }
-
-      ~LoadAndConstructLoadWrapper()
-      {
-        if (construct.itsValid)
-        {
-          construct->~T();
-        }
-      }
-
-      void CEREAL_SERIALIZE_FUNCTION_NAME( Archive & ar )
-      {
-        ::cereal::detail::Construct<T, Archive>::load_andor_construct( ar, construct );
-      }
-
-      ST st;
-      ::cereal::construct<T> construct;
-    };
-
-    //! @internal
     template <class T> struct load_variant_wrapper;
 
     //! Avoid serializing variant void_ type
@@ -104,30 +70,15 @@ namespace cereal
     template <class T>
     struct load_variant_wrapper
     {
-      // default constructible
-      template <class Archive, class Variant>
-      static void load_variant_impl( Archive & ar, Variant & variant, std::true_type )
-      {
-        T value;
-        ar( CEREAL_NVP_("data", value) );
-        variant = std::move(value);
-      }
-
-      // not default constructible
-      template<class Variant, class Archive>
-      static void load_variant_impl(Archive & ar, Variant & variant, std::false_type )
-      {
-        LoadAndConstructLoadWrapper<Archive, T> loadWrapper;
-
-        ar( CEREAL_NVP_("data", loadWrapper) );
-        variant = std::move(*loadWrapper.construct.ptr());
-      }
-
       //! @internal
       template<class Variant, class Archive>
       static void load_variant(Archive & ar, Variant & variant)
       {
-        load_variant_impl( ar, variant, typename std::is_default_constructible<T>::type() );
+        static_assert(std::is_default_constructible_v<T>,
+                      "boost::variant alternative must be default-constructible");
+        T value;
+        ar( CEREAL_NVP_("data", value) );
+        variant = std::move(value);
       }
     };
   } // namespace boost_variant_detail
@@ -150,7 +101,7 @@ namespace cereal
     ar( CEREAL_NVP_("which", which) );
 
     using LoadFuncType = void(*)(Archive &, boost::variant<VariantTypes...> &);
-    CEREAL_CONSTEXPR_LAMBDA LoadFuncType loadFuncArray[] = {&boost_variant_detail::load_variant_wrapper<VariantTypes>::load_variant...};
+    constexpr LoadFuncType loadFuncArray[] = {&boost_variant_detail::load_variant_wrapper<VariantTypes>::load_variant...};
 
     if(which >= int32_t(sizeof(loadFuncArray)/sizeof(loadFuncArray[0])))
       throw Exception("Invalid 'which' selector when deserializing boost::variant");
@@ -158,7 +109,5 @@ namespace cereal
     loadFuncArray[which](ar, variant);
   }
 } // namespace cereal
-
-#undef CEREAL_CONSTEXPR_LAMBDA
 
 #endif // CEREAL_TYPES_BOOST_VARIANT_HPP_

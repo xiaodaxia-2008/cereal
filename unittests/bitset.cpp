@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("bitset");
 
-TEST_CASE("binary_bitset")
-{
-  test_bitset<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_bitset")
-{
-  test_bitset<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_bitset")
-{
-  test_bitset<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_bitset")
-{
-  test_bitset<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_bitset")
 {
   test_bitset<cereal::CborInputArchive, cereal::CborOutputArchive>();

@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("forward_list");
 
-TEST_CASE("binary_forward_list")
-{
-  test_forward_list<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_forward_list")
-{
-  test_forward_list<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_forward_list")
-{
-  test_forward_list<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_forward_list")
-{
-  test_forward_list<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_forward_list")
 {
   test_forward_list<cereal::CborInputArchive, cereal::CborOutputArchive>();

@@ -5,6 +5,13 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 option(CEREAL_INSTALL "Generate the install target" ${PROJECT_IS_TOP_LEVEL})
+option(CEREAL_BUILD_TESTS "Build cereal unit tests" ${PROJECT_IS_TOP_LEVEL})
+
+if(PROJECT_IS_TOP_LEVEL)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+endif()
 
 add_library(cereal SHARED src/cbor.cpp src/cereal.cpp)
 add_library(cereal::cereal ALIAS cereal)
@@ -26,15 +33,18 @@ if(CEREAL_INSTALL)
     write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/cerealConfigVersion.cmake"
         COMPATIBILITY SameMajorVersion)
 
-    install(TARGETS cereal EXPORT cerealTargets)
-    install(DIRECTORY include/cereal DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-        PATTERN "archives" EXCLUDE
-        PATTERN "rapidjson" EXCLUDE
-        PATTERN "rapidxml" EXCLUDE)
-    install(FILES include/cereal/archives/cbor.hpp
-        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/cereal/archives")
+    install(TARGETS cereal EXPORT cerealTargets
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+    install(DIRECTORY include/cereal DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
     install(EXPORT cerealTargets NAMESPACE cereal:: DESTINATION "${config_destination}")
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/cerealConfig.cmake"
         "${CMAKE_CURRENT_BINARY_DIR}/cerealConfigVersion.cmake"
         DESTINATION "${config_destination}")
+endif()
+
+if(CEREAL_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(unittests)
 endif()

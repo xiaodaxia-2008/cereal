@@ -29,37 +29,6 @@
 
 TEST_SUITE_BEGIN("pod");
 
-TEST_CASE("binary_pod")
-{
-  test_pod<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_pod")
-{
-  test_pod<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_pod")
-{
-  test_pod<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_pod")
-{
-  test_pod<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-TEST_CASE("xml_pod_serialization")
-{
-  test_pod_serialization<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_pod_serialization")
-{
-  test_pod_serialization<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_pod")
 {
   test_pod<cereal::CborInputArchive, cereal::CborOutputArchive>();

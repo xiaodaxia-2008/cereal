@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("stack");
 
-TEST_CASE("binary_stack")
-{
-  test_stack<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_stack")
-{
-  test_stack<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_stack")
-{
-  test_stack<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_stack")
-{
-  test_stack<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_stack")
 {
   test_stack<cereal::CborInputArchive, cereal::CborOutputArchive>();

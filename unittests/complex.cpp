@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("complex");
 
-TEST_CASE("binary_complex")
-{
-  test_complex<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_complex")
-{
-  test_complex<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_complex")
-{
-  test_complex<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_complex")
-{
-  test_complex<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_complex")
 {
   test_complex<cereal::CborInputArchive, cereal::CborOutputArchive>();

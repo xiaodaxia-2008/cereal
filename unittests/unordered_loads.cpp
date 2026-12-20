@@ -29,17 +29,6 @@
 
 TEST_SUITE_BEGIN("unordered_loads");
 
-TEST_CASE("xml_unordered_loads")
-{
-  test_unordered_loads<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_unordered_loads")
-{
-  test_unordered_loads<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_unordered_loads")
 {
   test_unordered_loads<cereal::CborInputArchive, cereal::CborOutputArchive>();

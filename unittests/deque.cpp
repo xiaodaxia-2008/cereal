@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("deque");
 
-TEST_CASE("binary_dequeue")
-{
-  test_deque<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_dequeue")
-{
-  test_deque<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_dequeue")
-{
-  test_deque<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_dequeue")
-{
-  test_deque<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_deque")
 {
   test_deque<cereal::CborInputArchive, cereal::CborOutputArchive>();

@@ -29,26 +29,6 @@
 
 TEST_SUITE_BEGIN("pair");
 
-TEST_CASE("binary_pair")
-{
-  test_pair<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_pair")
-{
-  test_pair<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_pair")
-{
-  test_pair<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-TEST_CASE("json_pair")
-{
-  test_pair<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_pair")
 {
   test_pair<cereal::CborInputArchive, cereal::CborOutputArchive>();

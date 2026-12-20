@@ -37,52 +37,41 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 namespace cereal
 {
-  //! Saving for std::valarray arithmetic types, using binary serialization, if supported
+  //! Saving for std::valarray (binary fast path for arithmetic types)
   template <class Archive, class T> inline
-  typename std::enable_if<traits::is_output_serializable<BinaryData<T>, Archive>::value
-                          && std::is_arithmetic<T>::value, void>::type
-  CEREAL_SAVE_FUNCTION_NAME( Archive & ar, std::valarray<T> const & valarray )
+  void CEREAL_SAVE_FUNCTION_NAME( Archive & ar, std::valarray<T> const & valarray )
   {
-    ar( make_size_tag( static_cast<size_type>(valarray.size()) ) ); // number of elements
-    ar( binary_data( &valarray[0], valarray.size() * sizeof(T) ) ); // &valarray[0] ok since guaranteed contiguous
+    ar( make_size_tag( static_cast<size_type>(valarray.size()) ) );
+    if constexpr (traits::is_output_serializable<BinaryData<T>, Archive>::value &&
+                  std::is_arithmetic_v<T>)
+    {
+      ar( binary_data( valarray.size() > 0 ? &valarray[0] : nullptr, valarray.size() * sizeof(T) ) );
+    }
+    else
+    {
+      for(auto && v : valarray)
+        ar(v);
+    }
   }
 
-  //! Loading for std::valarray arithmetic types, using binary serialization, if supported
+  //! Loading for std::valarray (binary fast path for arithmetic types)
   template <class Archive, class T> inline
-  typename std::enable_if<traits::is_input_serializable<BinaryData<T>, Archive>::value
-                          && std::is_arithmetic<T>::value, void>::type
-  CEREAL_LOAD_FUNCTION_NAME( Archive & ar, std::valarray<T> & valarray )
+  void CEREAL_LOAD_FUNCTION_NAME( Archive & ar, std::valarray<T> & valarray )
   {
-    size_type valarraySize;
+    size_type valarraySize = 0;
     ar( make_size_tag( valarraySize ) );
 
     valarray.resize( static_cast<std::size_t>( valarraySize ) );
-    ar( binary_data( &valarray[0], static_cast<std::size_t>( valarraySize ) * sizeof(T) ) );
-  }
-
-  //! Saving for std::valarray all other types
-  template <class Archive, class T> inline
-  typename std::enable_if<!traits::is_output_serializable<BinaryData<T>, Archive>::value
-                          || !std::is_arithmetic<T>::value, void>::type
-  CEREAL_SAVE_FUNCTION_NAME( Archive & ar, std::valarray<T> const & valarray )
-  {
-    ar( make_size_tag( static_cast<size_type>(valarray.size()) ) ); // number of elements
-    for(auto && v : valarray)
-      ar(v);
-  }
-
-  //! Loading for std::valarray all other types
-  template <class Archive, class T> inline
-  typename std::enable_if<!traits::is_input_serializable<BinaryData<T>, Archive>::value
-                          || !std::is_arithmetic<T>::value, void>::type
-  CEREAL_LOAD_FUNCTION_NAME( Archive & ar, std::valarray<T> & valarray )
-  {
-    size_type valarraySize;
-    ar( make_size_tag( valarraySize ) );
-
-    valarray.resize( static_cast<size_t>( valarraySize ) );
-    for(auto && v : valarray)
-      ar(v);
+    if constexpr (traits::is_input_serializable<BinaryData<T>, Archive>::value &&
+                  std::is_arithmetic_v<T>)
+    {
+      ar( binary_data( valarray.size() > 0 ? &valarray[0] : nullptr, static_cast<std::size_t>( valarraySize ) * sizeof(T) ) );
+    }
+    else
+    {
+      for(auto && v : valarray)
+        ar(v);
+    }
   }
 } // namespace cereal
 

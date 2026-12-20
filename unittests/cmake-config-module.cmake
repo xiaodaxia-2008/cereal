@@ -1,29 +1,41 @@
-if(CMAKE_VERSION LESS 3.0)
-  message(FATAL_ERROR "Cereal can't be installed with CMake < 3.0")
+get_filename_component(BINARY_DIR "${CMAKE_BINARY_DIR}/config_module_build" ABSOLUTE)
+get_filename_component(INSTALL_DIR "${CMAKE_BINARY_DIR}/config_module_out" ABSOLUTE)
+
+set(gen_args)
+if(CMAKE_GENERATOR)
+  list(APPEND gen_args -G "${CMAKE_GENERATOR}")
 endif()
 
-get_filename_component(BINARY_DIR ${CMAKE_BINARY_DIR}/build ABSOLUTE)
-get_filename_component(INSTALL_DIR ${CMAKE_BINARY_DIR}/out ABSOLUTE)
+set(build_type_arg)
+if(CMAKE_BUILD_TYPE)
+  list(APPEND build_type_arg "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}")
+endif()
 
-# cmake configure step for cereal
-file(MAKE_DIRECTORY ${BINARY_DIR}/cereal)
+file(MAKE_DIRECTORY "${BINARY_DIR}/cereal")
 execute_process(
-  COMMAND ${CMAKE_COMMAND}
-    -DJUST_INSTALL_CEREAL=1
-    -DCMAKE_INSTALL_PREFIX=${INSTALL_DIR}
-    ${CMAKE_CURRENT_LIST_DIR}/..
-  WORKING_DIRECTORY ${BINARY_DIR}/cereal
+  COMMAND "${CMAKE_COMMAND}"
+    ${gen_args}
+    ${build_type_arg}
+    -DCEREAL_INSTALL=ON
+    -DCEREAL_BUILD_TESTS=OFF
+    "-DCMAKE_INSTALL_PREFIX=${INSTALL_DIR}"
+    "${CMAKE_CURRENT_LIST_DIR}/.."
+  WORKING_DIRECTORY "${BINARY_DIR}/cereal"
   RESULT_VARIABLE result
 )
 if(result)
   message(FATAL_ERROR "Cereal cmake configure-step failed")
 endif()
 
-# cmake install cereal
+set(build_config_args)
+if(CONFIG)
+  list(APPEND build_config_args --config "${CONFIG}")
+endif()
+
 execute_process(
-  COMMAND ${CMAKE_COMMAND}
-    --build ${BINARY_DIR}/cereal
-    --config ${CONFIG}
+  COMMAND "${CMAKE_COMMAND}"
+    --build "${BINARY_DIR}/cereal"
+    ${build_config_args}
     --target install
   RESULT_VARIABLE result
 )
@@ -31,27 +43,26 @@ if(result)
   message(FATAL_ERROR "Cereal cmake install-step failed")
 endif()
 
-# create test project sources
-file(WRITE ${BINARY_DIR}/test_source/CMakeLists.txt "
-  cmake_minimum_required(VERSION ${CMAKE_VERSION})
-  project(cereal-test-config-module)
-  if(NOT MSVC)
-      if(CMAKE_VERSION VERSION_LESS 3.1)
-          set(CMAKE_CXX_FLAGS \"-std=c++11 \${CMAKE_CXX_FLAGS}\")
-      else()
-          set(CMAKE_CXX_STANDARD 11)
-          set(CMAKE_CXX_STANDARD_REQUIRED ON)
-      endif()
-  endif()
+file(MAKE_DIRECTORY "${BINARY_DIR}/test_source")
+file(WRITE "${BINARY_DIR}/test_source/CMakeLists.txt" "
+  cmake_minimum_required(VERSION 3.24)
+  project(cereal-test-config-module LANGUAGES CXX)
   find_package(cereal REQUIRED)
   add_executable(cereal-test-config-module main.cpp)
-  target_link_libraries(cereal-test-config-module cereal::cereal)
+  target_link_libraries(cereal-test-config-module PRIVATE cereal::cereal)
+  if(WIN32)
+    add_custom_command(TARGET cereal-test-config-module POST_BUILD
+      COMMAND \${CMAKE_COMMAND} -E copy_if_different
+        \$<TARGET_FILE:cereal::cereal>
+        \$<TARGET_FILE_DIR:cereal-test-config-module>
+    )
+  endif()
   enable_testing()
   add_test(NAME test-cereal-test-config-module COMMAND cereal-test-config-module)
 ")
 
-file(WRITE ${BINARY_DIR}/test_source/main.cpp "
-  #include <cereal/archives/binary.hpp>
+file(WRITE "${BINARY_DIR}/test_source/main.cpp" "
+  #include <cereal/archives/cbor.hpp>
   #include <sstream>
   #include <cstdlib>
   struct MyData
@@ -59,57 +70,50 @@ file(WRITE ${BINARY_DIR}/test_source/main.cpp "
     int x = 0, y = 0, z = 0;
     void set() { x = 1; y = 2; z = 3; }
     bool is_set() const { return x == 1 && y == 2 && z == 3; }
-
-    // This method lets cereal know which data members to serialize
     template<class Archive>
     void serialize(Archive & archive)
     {
-      archive( x, y, z ); // serialize things by passing them to the archive
+      archive( x, y, z );
     }
   };
   int main()
   {
-    std::stringstream ss; // any stream can be used
-
+    std::ostringstream os;
     {
-      cereal::BinaryOutputArchive oarchive(ss); // Create an output archive
-
+      cereal::CborOutputArchive oarchive(os);
       MyData m1, m2, m3;
-      m1.set();
-      m2.set();
-      m3.set();
-      oarchive(m1, m2, m3); // Write the data to the archive
+      m1.set(); m2.set(); m3.set();
+      oarchive(m1, m2, m3);
     }
-
+    std::istringstream is(os.str());
     {
-      cereal::BinaryInputArchive iarchive(ss); // Create an input archive
-
+      cereal::CborInputArchive iarchive(is);
       MyData m1, m2, m3;
-      iarchive(m1, m2, m3); // Read the data from the archive
-
+      iarchive(m1, m2, m3);
       return (m1.is_set() && m2.is_set() && m3.is_set())
-      ? EXIT_SUCCESS : EXIT_FAILURE;
+        ? EXIT_SUCCESS : EXIT_FAILURE;
     }
-  }"
-)
+  }
+")
 
-file(MAKE_DIRECTORY ${BINARY_DIR}/test)
+file(MAKE_DIRECTORY "${BINARY_DIR}/test")
 execute_process(
-  COMMAND ${CMAKE_COMMAND}
-    -DCMAKE_PREFIX_PATH=${INSTALL_DIR}
-    ${BINARY_DIR}/test_source
-  WORKING_DIRECTORY ${BINARY_DIR}/test
+  COMMAND "${CMAKE_COMMAND}"
+    ${gen_args}
+    ${build_type_arg}
+    "-DCMAKE_PREFIX_PATH=${INSTALL_DIR}"
+    "${BINARY_DIR}/test_source"
+  WORKING_DIRECTORY "${BINARY_DIR}/test"
   RESULT_VARIABLE result
 )
 if(result)
   message(FATAL_ERROR "Test cmake configure-step failed")
 endif()
 
-# cmake install cereal
 execute_process(
-  COMMAND ${CMAKE_COMMAND}
-    --build ${BINARY_DIR}/test
-    --config ${CONFIG}
+  COMMAND "${CMAKE_COMMAND}"
+    --build "${BINARY_DIR}/test"
+    ${build_config_args}
   RESULT_VARIABLE result
 )
 if(result)
@@ -118,14 +122,13 @@ endif()
 
 set(ctest_args)
 if(CONFIG)
-  list(APPEND ctest_args -C ${CONFIG})
+  list(APPEND ctest_args -C "${CONFIG}")
 endif()
 execute_process(
-  COMMAND ${CMAKE_CTEST_COMMAND} ${ctest_args}
-  WORKING_DIRECTORY ${BINARY_DIR}/test
+  COMMAND "${CMAKE_CTEST_COMMAND}" ${ctest_args} --output-on-failure
+  WORKING_DIRECTORY "${BINARY_DIR}/test"
   RESULT_VARIABLE result
 )
-
 if(result)
-  message(FATAL_ERROR "Test run failed")
+  message(FATAL_ERROR "Test ctest run failed")
 endif()

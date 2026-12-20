@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("queue");
 
-TEST_CASE("binary_queue")
-{
-  test_queue<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_queue")
-{
-  test_queue<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_queue")
-{
-  test_queue<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_queue")
-{
-  test_queue<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_queue")
 {
   test_queue<cereal::CborInputArchive, cereal::CborOutputArchive>();

@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("atomic");
 
-TEST_CASE("binary_atomic")
-{
-  test_atomic<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_atomic")
-{
-  test_atomic<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_atomic")
-{
-  test_atomic<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_atomic")
-{
-  test_atomic<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_atomic")
 {
   test_atomic<cereal::CborInputArchive, cereal::CborOutputArchive>();

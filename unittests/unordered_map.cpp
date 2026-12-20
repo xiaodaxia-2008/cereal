@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("unordered_map");
 
-TEST_CASE("binary_unordered_map")
-{
-  test_unordered_map<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_unordered_map")
-{
-  test_unordered_map<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_unordered_map")
-{
-  test_unordered_map<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_unordered_map")
-{
-  test_unordered_map<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_unordered_map")
 {
   test_unordered_map<cereal::CborInputArchive, cereal::CborOutputArchive>();

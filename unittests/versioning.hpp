@@ -30,6 +30,7 @@
 
 #if CEREAL_THREAD_SAFE
 #include <future>
+#include <mutex>
 #endif
 
 namespace Nested
@@ -123,7 +124,6 @@ void test_versioning()
   std::mt19937 gen(rd());
 
   #if CEREAL_THREAD_SAFE
-  #include <future>
   static std::mutex testMutex;
   #endif
 

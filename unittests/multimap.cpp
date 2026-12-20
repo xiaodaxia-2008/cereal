@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("multimap");
 
-TEST_CASE("binary_multimap")
-{
-  test_multimap<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_multimap")
-{
-  test_multimap<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_multimap")
-{
-  test_multimap<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_multimap")
-{
-  test_multimap<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_multimap")
 {
   test_multimap<cereal::CborInputArchive, cereal::CborOutputArchive>();

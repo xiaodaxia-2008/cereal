@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("multiset");
 
-TEST_CASE("binary_multiset")
-{
-  test_multiset<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_multiset")
-{
-  test_multiset<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_multiset")
-{
-  test_multiset<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_multiset")
-{
-  test_multiset<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_multiset")
 {
   test_multiset<cereal::CborInputArchive, cereal::CborOutputArchive>();

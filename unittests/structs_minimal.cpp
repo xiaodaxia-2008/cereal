@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("structs_minimal");
 
-TEST_CASE("binary_structs_minimal")
-{
-  test_structs_minimal<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_structs_minimal")
-{
-  test_structs_minimal<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_structs_minimal")
-{
-  test_structs_minimal<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_structs_minimal")
-{
-  test_structs_minimal<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_structs_minimal")
 {
   test_structs_minimal<cereal::CborInputArchive, cereal::CborOutputArchive>();

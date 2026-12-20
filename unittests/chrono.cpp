@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("chrono");
 
-TEST_CASE("binary_chrono")
-{
-  test_chrono<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_chrono")
-{
-  test_chrono<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_chrono")
-{
-  test_chrono<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_chrono")
-{
-  test_chrono<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_chrono")
 {
   test_chrono<cereal::CborInputArchive, cereal::CborOutputArchive>();

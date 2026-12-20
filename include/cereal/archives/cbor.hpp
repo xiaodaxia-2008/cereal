@@ -1,114 +1,339 @@
 /**
  * Copyright © 2026 Zen Shawn. All rights reserved.
  *
- * @file CborArchive.hpp
- * @author Zen Shawn
- * @email xiaozisheng2008@hotmail.com
- * @date 16:50:00, June 04, 2026
+ * @file cbor.hpp
+ * @brief Concrete C++23 CBOR output and zero-copy input archives.
  */
-#ifndef CEREAL_ARCHIVES_CBOR_HPP_
-#define CEREAL_ARCHIVES_CBOR_HPP_
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <iosfwd>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <typeindex>
+#include <typeinfo>
+#include <utility>
+#include <vector>
 
 #include "cereal/cereal.hpp"
-#include "cereal/details/util.hpp"
 #include "cereal/export.hpp"
-
-#include <cmath>
-#include <cstring>
-#include <istream>
-#include <limits>
-#include <memory>
-#include <ostream>
-#include <sstream>
-#include <stack>
-#include <string>
-#include <valarray>
-#include <vector>
 
 namespace cereal
 {
 namespace detail
 {
+template <class T, template <class...> class Template>
+inline constexpr bool is_specialization_of_v = false;
 
-// ============================================================================
-// CBOR low-level constants and helper functions
-// ============================================================================
-struct CborNode
+template <template <class...> class Template, class... Args>
+inline constexpr bool is_specialization_of_v<Template<Args...>, Template> = true;
+
+// Two-phase ADL dispatch helpers. Intentionally NOT named save/load/serialize
+// so unqualified lookup in phase 2 finds user ADL and namespace cereal
+// overloads even when cereal/types/*.hpp headers are included after cbor.hpp.
+template <class Ar, class T>
+inline void dispatchOutput(Ar &ar, T const &t)
 {
-    enum Type : uint8_t
-    {
-        Null,
-        Bool,
-        Int,
-        Uint,
-        Float,
-        Text,
-        Bytes,
-        Array,
-        Map
-    };
+    using traits::HasMemberSave;
+    using traits::HasMemberSaveMinimal;
+    using traits::HasMemberSerialize;
+    using traits::HasMemberVersionedSave;
+    using traits::HasMemberVersionedSaveMinimal;
+    using traits::HasMemberVersionedSerialize;
+    using traits::HasNonMemberSave;
+    using traits::HasNonMemberSaveMinimal;
+    using traits::HasNonMemberSerialize;
+    using traits::HasNonMemberVersionedSave;
+    using traits::HasNonMemberVersionedSaveMinimal;
+    using traits::HasNonMemberVersionedSerialize;
+    using traits::is_specialized_for_v;
+    using traits::is_specialized_v;
 
-    Type type = Null;
-
-    bool b = false;
-    int64_t i = 0;
-    uint64_t u = 0;
-    double d = 0.0;
-    std::string s;
-    std::vector<uint8_t> bin;
-
-    std::vector<CborNode> arr;
-    std::vector<std::pair<std::string, CborNode>> obj;
-
-    CborNode() = default;
-
-    explicit CborNode(bool v) : type(Bool), b(v)
-    {
+    if constexpr (is_specialized_v<Ar, T>) {
+        if constexpr (is_specialized_for_v<Ar, T,
+                                           specialization::member_serialize>) {
+            if constexpr (HasMemberVersionedSerialize<T, Ar>) {
+                access::member_serialize(ar, const_cast<T &>(t),
+                                         ar.template registerClassVersion<T>());
+            }
+            else {
+                access::member_serialize(ar, const_cast<T &>(t));
+            }
+        }
+        else if constexpr (is_specialized_for_v<
+                               Ar, T, specialization::non_member_serialize>) {
+            if constexpr (HasNonMemberVersionedSerialize<T, Ar>) {
+                CEREAL_SERIALIZE_FUNCTION_NAME(
+                    ar, const_cast<T &>(t),
+                    ar.template registerClassVersion<T>());
+            }
+            else {
+                CEREAL_SERIALIZE_FUNCTION_NAME(ar, const_cast<T &>(t));
+            }
+        }
+        else if constexpr (is_specialized_for_v<
+                               Ar, T, specialization::member_load_save>) {
+            if constexpr (HasMemberVersionedSave<T, Ar>) {
+                access::member_save(ar, t,
+                                    ar.template registerClassVersion<T>());
+            }
+            else {
+                access::member_save(ar, t);
+            }
+        }
+        else if constexpr (is_specialized_for_v<
+                               Ar, T, specialization::non_member_load_save>) {
+            if constexpr (HasNonMemberVersionedSave<T, Ar>) {
+                CEREAL_SAVE_FUNCTION_NAME(
+                    ar, t, ar.template registerClassVersion<T>());
+            }
+            else {
+                CEREAL_SAVE_FUNCTION_NAME(ar, t);
+            }
+        }
+        else if constexpr (is_specialized_for_v<
+                               Ar, T,
+                               specialization::member_load_save_minimal>) {
+            if constexpr (HasMemberVersionedSaveMinimal<T, Ar>) {
+                auto const ver = ar.template registerClassVersion<T>();
+                ar(access::member_save_minimal(ar, t, ver));
+            }
+            else {
+                ar(access::member_save_minimal(ar, t));
+            }
+        }
+        else if constexpr (is_specialized_for_v<
+                               Ar, T,
+                               specialization::non_member_load_save_minimal>) {
+            if constexpr (HasNonMemberVersionedSaveMinimal<T, Ar>) {
+                auto const ver = ar.template registerClassVersion<T>();
+                ar(CEREAL_SAVE_MINIMAL_FUNCTION_NAME(ar, t, ver));
+            }
+            else {
+                ar(CEREAL_SAVE_MINIMAL_FUNCTION_NAME(ar, t));
+            }
+        }
+        else {
+            static_assert(traits::detail::delay_static_assert<T>::value,
+                          "cereal detected an invalid specialization for "
+                          "CborOutputArchive.");
+        }
     }
-
-    explicit CborNode(int64_t v) : type(Int), i(v)
-    {
+    else if constexpr (HasMemberVersionedSerialize<T, Ar>) {
+        access::member_serialize(ar, const_cast<T &>(t),
+                                 ar.template registerClassVersion<T>());
     }
-
-    explicit CborNode(uint64_t v) : type(Uint), u(v)
-    {
+    else if constexpr (HasMemberSerialize<T, Ar>) {
+        access::member_serialize(ar, const_cast<T &>(t));
     }
-
-    explicit CborNode(double v) : type(Float), d(v)
-    {
+    else if constexpr (HasNonMemberVersionedSerialize<T, Ar>) {
+        CEREAL_SERIALIZE_FUNCTION_NAME(ar, const_cast<T &>(t),
+                                       ar.template registerClassVersion<T>());
     }
-
-    explicit CborNode(std::string v) : type(Text), s(std::move(v))
-    {
+    else if constexpr (HasNonMemberSerialize<T, Ar>) {
+        CEREAL_SERIALIZE_FUNCTION_NAME(ar, const_cast<T &>(t));
     }
-
-    explicit CborNode(std::vector<uint8_t> v) : type(Bytes), bin(std::move(v))
-    {
+    else if constexpr (HasMemberVersionedSave<T, Ar>) {
+        access::member_save(ar, t, ar.template registerClassVersion<T>());
     }
-
-    bool isNull() const
-    {
-        return type == Null;
+    else if constexpr (HasMemberSave<T, Ar>) {
+        access::member_save(ar, t);
     }
-};
+    else if constexpr (HasNonMemberVersionedSave<T, Ar>) {
+        CEREAL_SAVE_FUNCTION_NAME(ar, t, ar.template registerClassVersion<T>());
+    }
+    else if constexpr (HasNonMemberSave<T, Ar>) {
+        CEREAL_SAVE_FUNCTION_NAME(ar, t);
+    }
+    else if constexpr (HasMemberVersionedSaveMinimal<T, Ar>) {
+        auto const ver = ar.template registerClassVersion<T>();
+        ar(access::member_save_minimal(ar, t, ver));
+    }
+    else if constexpr (HasMemberSaveMinimal<T, Ar>) {
+        ar(access::member_save_minimal(ar, t));
+    }
+    else if constexpr (HasNonMemberVersionedSaveMinimal<T, Ar>) {
+        auto const ver = ar.template registerClassVersion<T>();
+        ar(CEREAL_SAVE_MINIMAL_FUNCTION_NAME(ar, t, ver));
+    }
+    else if constexpr (HasNonMemberSaveMinimal<T, Ar>) {
+        ar(CEREAL_SAVE_MINIMAL_FUNCTION_NAME(ar, t));
+    }
+    else {
+        static_assert(
+            traits::detail::delay_static_assert<T>::value,
+            "cereal could not find any output serialization function for the "
+            "provided type with CborOutputArchive.");
+    }
+}
 
-// Read shift-based big endian values
+template <class Ar, class T>
+inline void dispatchInput(Ar &ar, T &t)
+{
+    using traits::HasMemberLoad;
+    using traits::HasMemberLoadMinimal;
+    using traits::HasMemberSerialize;
+    using traits::HasMemberVersionedLoad;
+    using traits::HasMemberVersionedLoadMinimal;
+    using traits::HasMemberVersionedSerialize;
+    using traits::HasNonMemberLoad;
+    using traits::HasNonMemberLoadMinimal;
+    using traits::HasNonMemberSerialize;
+    using traits::HasNonMemberVersionedLoad;
+    using traits::HasNonMemberVersionedLoadMinimal;
+    using traits::HasNonMemberVersionedSerialize;
+    using traits::is_specialized_for_v;
+    using traits::is_specialized_v;
+
+    if constexpr (is_specialized_v<Ar, T>) {
+        if constexpr (is_specialized_for_v<Ar, T,
+                                           specialization::member_serialize>) {
+            if constexpr (HasMemberVersionedSerialize<T, Ar>) {
+                access::member_serialize(ar, t,
+                                         ar.template loadClassVersion<T>());
+            }
+            else {
+                access::member_serialize(ar, t);
+            }
+        }
+        else if constexpr (is_specialized_for_v<
+                               Ar, T, specialization::non_member_serialize>) {
+            if constexpr (HasNonMemberVersionedSerialize<T, Ar>) {
+                CEREAL_SERIALIZE_FUNCTION_NAME(
+                    ar, t, ar.template loadClassVersion<T>());
+            }
+            else {
+                CEREAL_SERIALIZE_FUNCTION_NAME(ar, t);
+            }
+        }
+        else if constexpr (is_specialized_for_v<
+                               Ar, T, specialization::member_load_save>) {
+            if constexpr (HasMemberVersionedLoad<T, Ar>) {
+                access::member_load(ar, t, ar.template loadClassVersion<T>());
+            }
+            else {
+                access::member_load(ar, t);
+            }
+        }
+        else if constexpr (is_specialized_for_v<
+                               Ar, T, specialization::non_member_load_save>) {
+            if constexpr (HasNonMemberVersionedLoad<T, Ar>) {
+                CEREAL_LOAD_FUNCTION_NAME(ar, t,
+                                          ar.template loadClassVersion<T>());
+            }
+            else {
+                CEREAL_LOAD_FUNCTION_NAME(ar, t);
+            }
+        }
+        else if constexpr (is_specialized_for_v<
+                               Ar, T,
+                               specialization::member_load_save_minimal>) {
+            if constexpr (HasMemberVersionedLoadMinimal<T, Ar>) {
+                auto const ver = ar.template loadClassVersion<T>();
+                traits::member_versioned_save_minimal_t<T, CborOutputArchive>
+                    val{};
+                ar(val);
+                access::member_load_minimal(ar, t, val, ver);
+            }
+            else {
+                traits::member_save_minimal_t<T, CborOutputArchive> val{};
+                ar(val);
+                access::member_load_minimal(ar, t, val);
+            }
+        }
+        else if constexpr (is_specialized_for_v<
+                               Ar, T,
+                               specialization::non_member_load_save_minimal>) {
+            if constexpr (HasNonMemberVersionedLoadMinimal<T, Ar>) {
+                auto const ver = ar.template loadClassVersion<T>();
+                traits::non_member_versioned_save_minimal_t<T,
+                                                            CborOutputArchive>
+                    val{};
+                ar(val);
+                CEREAL_LOAD_MINIMAL_FUNCTION_NAME(ar, t, val, ver);
+            }
+            else {
+                traits::non_member_save_minimal_t<T, CborOutputArchive> val{};
+                ar(val);
+                CEREAL_LOAD_MINIMAL_FUNCTION_NAME(ar, t, val);
+            }
+        }
+        else {
+            static_assert(traits::detail::delay_static_assert<T>::value,
+                          "cereal detected an invalid specialization for "
+                          "CborInputArchive.");
+        }
+    }
+    else if constexpr (HasMemberVersionedSerialize<T, Ar>) {
+        access::member_serialize(ar, t, ar.template loadClassVersion<T>());
+    }
+    else if constexpr (HasMemberSerialize<T, Ar>) {
+        access::member_serialize(ar, t);
+    }
+    else if constexpr (HasNonMemberVersionedSerialize<T, Ar>) {
+        CEREAL_SERIALIZE_FUNCTION_NAME(ar, t,
+                                       ar.template loadClassVersion<T>());
+    }
+    else if constexpr (HasNonMemberSerialize<T, Ar>) {
+        CEREAL_SERIALIZE_FUNCTION_NAME(ar, t);
+    }
+    else if constexpr (HasMemberVersionedLoad<T, Ar>) {
+        access::member_load(ar, t, ar.template loadClassVersion<T>());
+    }
+    else if constexpr (HasMemberLoad<T, Ar>) {
+        access::member_load(ar, t);
+    }
+    else if constexpr (HasNonMemberVersionedLoad<T, Ar>) {
+        CEREAL_LOAD_FUNCTION_NAME(ar, t, ar.template loadClassVersion<T>());
+    }
+    else if constexpr (HasNonMemberLoad<T, Ar>) {
+        CEREAL_LOAD_FUNCTION_NAME(ar, t);
+    }
+    else if constexpr (HasMemberVersionedLoadMinimal<T, Ar>) {
+        auto const ver = ar.template loadClassVersion<T>();
+        traits::member_versioned_save_minimal_t<T, CborOutputArchive> val{};
+        ar(val);
+        access::member_load_minimal(ar, t, val, ver);
+    }
+    else if constexpr (HasMemberLoadMinimal<T, Ar>) {
+        traits::member_save_minimal_t<T, CborOutputArchive> val{};
+        ar(val);
+        access::member_load_minimal(ar, t, val);
+    }
+    else if constexpr (HasNonMemberVersionedLoadMinimal<T, Ar>) {
+        auto const ver = ar.template loadClassVersion<T>();
+        traits::non_member_versioned_save_minimal_t<T, CborOutputArchive> val{};
+        ar(val);
+        CEREAL_LOAD_MINIMAL_FUNCTION_NAME(ar, t, val, ver);
+    }
+    else if constexpr (HasNonMemberLoadMinimal<T, Ar>) {
+        traits::non_member_save_minimal_t<T, CborOutputArchive> val{};
+        ar(val);
+        CEREAL_LOAD_MINIMAL_FUNCTION_NAME(ar, t, val);
+    }
+    else {
+        static_assert(
+            traits::detail::delay_static_assert<T>::value,
+            "cereal could not find any input serialization function for the "
+            "provided type with CborInputArchive.");
+    }
+}
 } // namespace detail
 
 // ============================================================================
 // CborOutputArchive
 // ============================================================================
-class CborOutputArchive : public OutputArchive<CborOutputArchive>
+class CborOutputArchive
 {
-    enum class NodeType
-    {
-        StartObject,
-        InObject,
-        StartArray,
-        InArray
-    };
-
 public:
+    using is_loading = std::false_type;
+    using is_saving = std::true_type;
+
     class Options
     {
     public:
@@ -116,43 +341,74 @@ public:
         {
             return Options();
         }
-
-    private:
-        friend class CborOutputArchive;
     };
 
-    CEREAL_EXPORT CborOutputArchive(std::ostream &stream,
-                                    Options const & = Options::Default());
+    CEREAL_EXPORT explicit CborOutputArchive(
+        std::ostream &stream, Options const & = Options::Default());
 
-    CEREAL_EXPORT ~CborOutputArchive() CEREAL_NOEXCEPT;
+    CEREAL_EXPORT explicit CborOutputArchive(
+        std::vector<std::byte> &buffer, Options const & = Options::Default());
 
-    CEREAL_EXPORT void saveBinaryValue(const void *data, size_t size);
+    CEREAL_EXPORT ~CborOutputArchive() noexcept;
 
-    CEREAL_EXPORT void saveBinaryValue(const void *data, size_t size,
-                                       const char *name);
+    CborOutputArchive(CborOutputArchive const &) = delete;
+    CborOutputArchive &operator=(CborOutputArchive const &) = delete;
+    CborOutputArchive(CborOutputArchive &&) = delete;
+    CborOutputArchive &operator=(CborOutputArchive &&) = delete;
 
-    CEREAL_EXPORT void startNode();
-
-    CEREAL_EXPORT void finishNode();
-
-    void setNextName(const char *name)
+    template <class... Types>
+    CborOutputArchive &operator()(Types &&...args)
     {
-        itsNextName = name;
+        (process(std::forward<Types>(args)), ...);
+        return *this;
     }
 
-    CEREAL_EXPORT void saveValue(bool b);
+    CEREAL_EXPORT void startNode();
+    CEREAL_EXPORT void finishNode();
+    CEREAL_EXPORT void makeArray();
+    CEREAL_EXPORT void writeName();
 
-    CEREAL_EXPORT void saveValue(int i);
+    CEREAL_EXPORT void setNextName(std::string_view name);
+    CEREAL_EXPORT void setNextName(char const *name);
+    CEREAL_EXPORT void clearNextName();
 
-    CEREAL_EXPORT void saveValue(unsigned u);
+    CEREAL_EXPORT void saveBool(bool b);
+    CEREAL_EXPORT void saveInt(std::int64_t val);
+    CEREAL_EXPORT void saveUint(std::uint64_t val);
+    CEREAL_EXPORT void saveFloat(float f);
+    CEREAL_EXPORT void saveDouble(double d);
+    CEREAL_EXPORT void saveLongDouble(long double ld);
+    CEREAL_EXPORT void saveString(std::string_view s);
+    CEREAL_EXPORT void saveNull();
 
-    CEREAL_EXPORT void saveValue(int64_t i64);
+    CEREAL_EXPORT void saveBinaryValue(void const *data, std::size_t size);
+    CEREAL_EXPORT void saveBinaryValue(void const *data, std::size_t size,
+                                       char const *name);
 
-    CEREAL_EXPORT void saveValue(uint64_t u64);
+    // Compatibility saveValue overloads
+    void saveValue(bool b) { saveBool(b); }
+    void saveValue(float f) { saveFloat(f); }
+    void saveValue(double d) { saveDouble(d); }
+    void saveValue(long double ld) { saveLongDouble(ld); }
+    void saveValue(std::string const &s) { saveString(s); }
+    void saveValue(std::string_view s) { saveString(s); }
+    void saveValue(char const *s)
+    {
+        saveString(s ? std::string_view(s) : std::string_view{});
+    }
+    void saveValue(std::nullptr_t) { saveNull(); }
 
-    CEREAL_EXPORT void saveValue(double d);
-
-    CEREAL_EXPORT void saveValue(std::string const &s);
+    template <class T>
+        requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+    void saveValue(T val)
+    {
+        if constexpr (std::is_signed_v<T>) {
+            saveInt(static_cast<std::int64_t>(val));
+        }
+        else {
+            saveUint(static_cast<std::uint64_t>(val));
+        }
+    }
 
     template <class CharT, class Traits, class Alloc>
         requires(!std::is_same_v<CharT, char>)
@@ -161,865 +417,375 @@ public:
         saveBinaryValue(s.data(), s.size() * sizeof(CharT));
     }
 
-    CEREAL_EXPORT void saveValue(char const *s);
+    //! @internal
+    CEREAL_EXPORT std::uint32_t
+    registerSharedPointer(std::shared_ptr<void const> const &sharedPointer);
 
-    CEREAL_EXPORT void saveValue(std::nullptr_t);
+    //! @internal
+    CEREAL_EXPORT std::uint32_t registerPolymorphicType(char const *name);
 
+    //! @internal
     template <class T>
-    inline typename std::enable_if<!std::is_same<T, int64_t>::value &&
-                                       std::is_same<T, long long>::value,
-                                   void>::type
-    saveValue(T val)
+    std::uint32_t registerClassVersion()
     {
-        saveInt(static_cast<int64_t>(val));
-    }
-
-    template <class T>
-    inline
-        typename std::enable_if<!std::is_same<T, uint64_t>::value &&
-                                    std::is_same<T, unsigned long long>::value,
-                                void>::type
-        saveValue(T val)
-    {
-        saveUint(static_cast<uint64_t>(val));
+        std::type_index const type(typeid(T));
+        std::uint32_t const version =
+            detail::lookupClassVersion(type, detail::Version<T>::version);
+        if (markClassVersionSaved(type)) {
+            process(make_nvp("cereal_class_version", version));
+        }
+        return version;
     }
 
 private:
-    CEREAL_EXPORT void saveInt(int64_t val);
+    CEREAL_EXPORT bool markClassVersionSaved(std::type_index type);
 
-    CEREAL_EXPORT void saveUint(uint64_t val);
-
-    template <class T,
-              traits::EnableIf<sizeof(T) == sizeof(std::int32_t),
-                               std::is_signed<T>::value> = traits::sfinae>
-    inline void saveLong(T l)
+    template <class T>
+    void saveArithmetic(T val)
     {
-        saveValue(static_cast<std::int32_t>(l));
+        if constexpr (std::is_same_v<T, bool>) {
+            saveBool(val);
+        }
+        else if constexpr (std::is_same_v<T, float>) {
+            saveFloat(val);
+        }
+        else if constexpr (std::is_same_v<T, double>) {
+            saveDouble(val);
+        }
+        else if constexpr (std::is_same_v<T, long double>) {
+            saveLongDouble(val);
+        }
+        else if constexpr (std::is_signed_v<T>) {
+            saveInt(static_cast<std::int64_t>(val));
+        }
+        else {
+            saveUint(static_cast<std::uint64_t>(val));
+        }
     }
 
-    template <class T,
-              traits::EnableIf<sizeof(T) != sizeof(std::int32_t),
-                               std::is_signed<T>::value> = traits::sfinae>
-    inline void saveLong(T l)
+    template <class T>
+    void process(T const &head)
     {
-        saveValue(static_cast<std::int64_t>(l));
+        using Decayed = std::remove_cvref_t<T>;
+
+        if constexpr (detail::is_specialization_of_v<Decayed, NameValuePair>) {
+            setNextName(head.name);
+            process(head.value);
+        }
+        else if constexpr (detail::is_specialization_of_v<Decayed, SizeTag>) {
+            makeArray();
+            writeName();
+            saveUint(static_cast<std::uint64_t>(head.size));
+        }
+        else if constexpr (detail::is_specialization_of_v<Decayed, BinaryData>) {
+            writeName();
+            saveBinaryValue(head.data, static_cast<std::size_t>(head.size));
+        }
+        else if constexpr (std::is_null_pointer_v<Decayed>) {
+            writeName();
+            saveNull();
+        }
+        else if constexpr (std::is_arithmetic_v<Decayed>) {
+            writeName();
+            saveArithmetic(head);
+        }
+        else if constexpr (std::is_enum_v<Decayed>) {
+            writeName();
+            saveArithmetic(
+                static_cast<std::underlying_type_t<Decayed>>(head));
+        }
+        else if constexpr (detail::is_specialization_of_v<Decayed,
+                                                          std::basic_string>) {
+            writeName();
+            if constexpr (std::is_same_v<typename Decayed::value_type, char>) {
+                saveString(head);
+            }
+            else {
+                saveBinaryValue(head.data(),
+                                head.size() *
+                                    sizeof(typename Decayed::value_type));
+            }
+        }
+        else if constexpr (std::is_same_v<Decayed, std::string_view>) {
+            writeName();
+            saveString(head);
+        }
+        else if constexpr (detail::is_specialization_of_v<Decayed,
+                                                          base_class>) {
+            using BaseT = typename Decayed::base_type;
+            if constexpr (traits::has_minimal_output_v<BaseT,
+                                                       CborOutputArchive>) {
+                detail::dispatchOutput(*this, *head.base_ptr);
+            }
+            else {
+                startNode();
+                detail::dispatchOutput(*this, *head.base_ptr);
+                finishNode();
+            }
+        }
+        else {
+            if constexpr (traits::has_minimal_output_v<Decayed,
+                                                       CborOutputArchive>) {
+                detail::dispatchOutput(*this, head);
+            }
+            else {
+                startNode();
+                detail::dispatchOutput(*this, head);
+                finishNode();
+            }
+        }
     }
 
-    template <class T,
-              traits::EnableIf<sizeof(T) == sizeof(std::int32_t),
-                               std::is_unsigned<T>::value> = traits::sfinae>
-    inline void saveLong(T lu)
-    {
-        saveValue(static_cast<std::uint32_t>(lu));
-    }
-
-    template <class T,
-              traits::EnableIf<sizeof(T) != sizeof(std::int32_t),
-                               std::is_unsigned<T>::value> = traits::sfinae>
-    inline void saveLong(T lu)
-    {
-        saveValue(static_cast<std::uint64_t>(lu));
-    }
-
-public:
-#if defined(_MSC_VER) && _MSC_VER < 1916
-    void saveValue(unsigned long lu)
-    {
-        saveLong(lu);
-    };
-#else
-    template <class T, traits::EnableIf<std::is_same<T, long>::value,
-                                        !std::is_same<T, int>::value,
-                                        !std::is_same<T, std::int64_t>::value> =
-                           traits::sfinae>
-    inline void saveValue(T t)
-    {
-        saveLong(t);
-    }
-
-    template <class T,
-              traits::EnableIf<std::is_same<T, unsigned long>::value,
-                               !std::is_same<T, unsigned>::value,
-                               !std::is_same<T, std::uint64_t>::value> =
-                  traits::sfinae>
-    inline void saveValue(T t)
-    {
-        saveLong(t);
-    }
-#endif
-
-    template <class T,
-              traits::EnableIf<
-                  std::is_arithmetic<T>::value, !std::is_same<T, long>::value,
-                  !std::is_same<T, unsigned long>::value,
-                  !std::is_same<T, std::int64_t>::value,
-                  !std::is_same<T, std::uint64_t>::value,
-                  !std::is_same<T, long long>::value,
-                  !std::is_same<T, unsigned long long>::value,
-                  (sizeof(T) >= sizeof(long double) ||
-                   sizeof(T) >= sizeof(long long))> = traits::sfinae>
-    inline void saveValue(T const &t)
-    {
-        std::stringstream ss;
-        ss.precision(std::numeric_limits<long double>::max_digits10);
-        ss << t;
-        saveValue(ss.str());
-    }
-
-    CEREAL_EXPORT void writeName();
-
-    CEREAL_EXPORT void makeArray();
-
-private:
-    CEREAL_EXPORT void ensureCapacity(size_t additional);
-
-    std::ostream &itsStream;
-    std::string itsBuffer;
-    size_t itsPos;
-    std::stack<NodeType> itsNodeStack;
-    std::stack<uint32_t> itsNameCounter;
-    char const *itsNextName;
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
 };
 
 // ============================================================================
 // CborInputArchive
 // ============================================================================
-class CborInputArchive : public InputArchive<CborInputArchive>
+class CborInputArchive
 {
 public:
-    CEREAL_EXPORT CborInputArchive(std::istream &stream);
+    using is_loading = std::true_type;
+    using is_saving = std::false_type;
 
-    ~CborInputArchive() CEREAL_NOEXCEPT = default;
+    CEREAL_EXPORT explicit CborInputArchive(std::istream &stream);
+    CEREAL_EXPORT explicit CborInputArchive(std::span<std::byte const> data);
+    CEREAL_EXPORT explicit CborInputArchive(std::span<std::uint8_t const> data);
 
-    //! Configures how missing keys are handled during deserialization.
-    /*! The default policy is to silently ignore keys present in the
-        serialized type but missing from the CBOR input (the corresponding
-        member keeps its default value). Pass @c false to make a missing key
-        throw a cereal::Exception instead.
-        @param ignore If true (the default), silently skip missing keys */
-    void setIgnoreMissingKeys(bool ignore)
+    CEREAL_EXPORT ~CborInputArchive() noexcept;
+
+    CborInputArchive(CborInputArchive const &) = delete;
+    CborInputArchive &operator=(CborInputArchive const &) = delete;
+    CborInputArchive(CborInputArchive &&) = delete;
+    CborInputArchive &operator=(CborInputArchive &&) = delete;
+
+    template <class... Types>
+    CborInputArchive &operator()(Types &&...args)
     {
-        m_ignoreMissingKeys = ignore;
+        (process(std::forward<Types>(args)), ...);
+        return *this;
     }
 
-    //! Returns the current "ignore missing keys" policy.
-    bool shouldIgnoreMissingKeys() const
+    CEREAL_EXPORT void setIgnoreMissingKeys(bool ignore);
+    CEREAL_EXPORT bool shouldIgnoreMissingKeys() const;
+
+    CEREAL_EXPORT bool hasName(std::string_view name) const;
+    bool hasName(char const *name) const
     {
-        return m_ignoreMissingKeys;
+        return name ? hasName(std::string_view(name)) : false;
     }
 
-    //! Returns true if the given key exists in the current CBOR map node.
-    //! Used to implement ignore-missing-key behaviour for NVPs.
-    CEREAL_EXPORT bool hasName(const char *name) const;
-
-    CEREAL_EXPORT void loadBinaryValue(void *data, size_t size);
-
-    CEREAL_EXPORT void loadBinaryValue(void *data, size_t size,
-                                       const char *name);
-
-    class Iterator
+    template <class T>
+    bool tryLoad(std::string_view name, T &value)
     {
-    public:
-        struct ObjectTag
-        {
-        };
-
-        struct ArrayTag
-        {
-        };
-
-        struct MissingTag
-        {
-        };
-
-        Iterator()
-            : itsParent(nullptr), itsIndex(0), itsSize(0), itsIsMissing(false)
-        {
-        }
-
-        Iterator(detail::CborNode *parent, ObjectTag)
-            : itsParent(parent), itsIndex(0), itsIsMissing(false)
-        {
-            if (parent->type == detail::CborNode::Map) {
-                itsKeys.reserve(parent->obj.size());
-                for (auto &[k, v] : parent->obj) {
-                    itsKeys.push_back(k);
-                }
-                itsSize = itsKeys.size();
-            }
-        }
-
-        Iterator(detail::CborNode *parent, ArrayTag)
-            : itsParent(parent), itsIndex(0), itsIsMissing(false)
-        {
-            if (parent->type == detail::CborNode::Array) {
-                itsSize = parent->arr.size();
-            }
-        }
-
-        Iterator(std::nullptr_t, MissingTag)
-            : itsParent(nullptr), itsIndex(0), itsSize(0), itsIsMissing(true)
-        {
-        }
-
-        bool isMissing() const
-        {
-            return itsIsMissing;
-        }
-
-        size_t size() const
-        {
-            return itsSize;
-        }
-
-        Iterator &operator++()
-        {
-            if (itsIsMissing) {
-                return *this;
-            }
-            ++itsIndex;
-            return *this;
-        }
-
-        const detail::CborNode &value() const
-        {
-            if (itsIsMissing) {
-                static const detail::CborNode dummyNode;
-                return dummyNode;
-            }
-            if (itsIndex >= itsSize) {
-                throw Exception("No more objects in CBOR input");
-            }
-
-            if (itsParent->type == detail::CborNode::Array) {
-                return itsParent->arr[itsIndex];
-            }
-            else {
-                return itsParent->obj[itsIndex].second;
-            }
-        }
-
-        detail::CborNode &mutableValue()
-        {
-            if (itsIsMissing) {
-                static detail::CborNode dummyNode;
-                return dummyNode;
-            }
-            if (itsIndex >= itsSize) {
-                throw Exception("No more objects in CBOR input");
-            }
-
-            if (itsParent->type == detail::CborNode::Array) {
-                return itsParent->arr[itsIndex];
-            }
-            else {
-                return itsParent->obj[itsIndex].second;
-            }
-        }
-
-        const char *name() const
-        {
-            if (itsIsMissing) {
-                return nullptr;
-            }
-            if (itsParent->type == detail::CborNode::Map &&
-                itsIndex < itsKeys.size())
-            {
-                return itsKeys[itsIndex].c_str();
-            }
-            return nullptr;
-        }
-
-        inline bool search(const char *searchName)
-        {
-            if (itsIsMissing) {
-                return false;
-            }
-            if (itsParent->type == detail::CborNode::Map) {
-                const auto len = std::strlen(searchName);
-                for (size_t i = 0; i < itsKeys.size(); ++i) {
-                    const auto &key = itsKeys[i];
-                    if (key.size() == len &&
-                        std::strncmp(searchName, key.data(), len) == 0)
-                    {
-                        itsIndex = i;
-                        return true;
-                    }
-                }
-            }
+        if (!hasName(name)) {
             return false;
         }
-
-        inline bool hasName(const char *searchName) const
-        {
-            if (itsIsMissing) {
-                return false;
-            }
-            if (itsParent->type == detail::CborNode::Map) {
-                const auto len = std::strlen(searchName);
-                for (const auto &key : itsKeys) {
-                    if (key.size() == len &&
-                        std::strncmp(searchName, key.data(), len) == 0)
-                    {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-
-    private:
-        detail::CborNode *itsParent;
-        std::vector<std::string> itsKeys;
-        size_t itsIndex;
-        size_t itsSize;
-        bool itsIsMissing;
-    };
-
-    CEREAL_EXPORT void search();
+        setNextName(name);
+        process(value);
+        return true;
+    }
 
     CEREAL_EXPORT void startNode();
-
     CEREAL_EXPORT void finishNode();
 
-    const char *getNodeName() const
-    {
-        return itsIteratorStack.back().name();
-    }
+    CEREAL_EXPORT void setNextName(std::string_view name);
+    CEREAL_EXPORT void setNextName(char const *name);
+    CEREAL_EXPORT void clearNextName();
 
-    void setNextName(const char *name)
-    {
-        itsNextName = name;
-    }
+    // Primitive loaders return true when a value was loaded, false when skipped
+    // because a missing key was ignored.
+    CEREAL_EXPORT bool loadBool(bool &val);
+    CEREAL_EXPORT bool loadInt(std::int64_t &val);
+    CEREAL_EXPORT bool loadUint(std::uint64_t &val);
+    CEREAL_EXPORT bool loadFloat(float &val);
+    CEREAL_EXPORT bool loadDouble(double &val);
+    CEREAL_EXPORT bool loadLongDouble(long double &val);
+    CEREAL_EXPORT bool loadString(std::string &val);
+    CEREAL_EXPORT bool loadNull();
 
-    template <class T,
-              traits::EnableIf<std::is_signed<T>::value,
-                               sizeof(T) < sizeof(int64_t)> = traits::sfinae>
-    inline void loadValue(T &val)
-    {
-        search();
-        if (itsKeyNotFound) {
-            itsKeyNotFound = false;
-            return;
-        }
-        val = static_cast<T>(readNumber());
-        ++itsIteratorStack.back();
-    }
-
-    template <class T,
-              traits::EnableIf<std::is_unsigned<T>::value,
-                               sizeof(T) < sizeof(uint64_t),
-                               !std::is_same<bool, T>::value> = traits::sfinae>
-    inline void loadValue(T &val)
-    {
-        search();
-        if (itsKeyNotFound) {
-            itsKeyNotFound = false;
-            return;
-        }
-        val = static_cast<T>(readNumber());
-        ++itsIteratorStack.back();
-    }
-
-    CEREAL_EXPORT void loadValue(bool &val);
-
-    CEREAL_EXPORT void loadValue(int64_t &val);
-
-    CEREAL_EXPORT void loadValue(uint64_t &val);
-
-    CEREAL_EXPORT void loadValue(float &val);
-
-    CEREAL_EXPORT void loadValue(double &val);
-
-    CEREAL_EXPORT void loadValue(std::string &val);
-
-    template <class CharT, class Traits, class Alloc,
-              typename std::enable_if<!std::is_same<CharT, char>::value,
-                                      int>::type = 0>
-    void loadValue(std::basic_string<CharT, Traits, Alloc> &val)
-    {
-        search();
-        if (itsKeyNotFound) {
-            itsKeyNotFound = false;
-            return;
-        }
-        auto &v = itsIteratorStack.back().value();
-        if (v.type != detail::CborNode::Bytes) {
-            throw Exception("Expected CBOR byte string for wide string");
-        }
-        val.resize(v.bin.size() / sizeof(CharT));
-        if (v.bin.size() > 0) {
-            std::memcpy(const_cast<CharT *>(val.data()), v.bin.data(),
-                        v.bin.size());
-        }
-        ++itsIteratorStack.back();
-    }
-
-    CEREAL_EXPORT void loadValue(std::nullptr_t &);
-
-    template <class T>
-    inline typename std::enable_if<!std::is_same<T, int64_t>::value &&
-                                       std::is_same<T, long long>::value,
-                                   void>::type
-    loadValue(T &val)
-    {
-        search();
-        if (itsKeyNotFound) {
-            itsKeyNotFound = false;
-            return;
-        }
-        val = static_cast<T>(readInt());
-        ++itsIteratorStack.back();
-    }
-
-    template <class T>
-    inline
-        typename std::enable_if<!std::is_same<T, uint64_t>::value &&
-                                    std::is_same<T, unsigned long long>::value,
-                                void>::type
-        loadValue(T &val)
-    {
-        search();
-        if (itsKeyNotFound) {
-            itsKeyNotFound = false;
-            return;
-        }
-        val = static_cast<T>(readUint());
-        ++itsIteratorStack.back();
-    }
-
-#ifndef _MSC_VER
-private:
-    template <class T>
-    inline typename std::enable_if<sizeof(T) == sizeof(std::int32_t) &&
-                                       std::is_signed<T>::value,
-                                   void>::type
-    loadLong(T &l)
-    {
-        loadValue(reinterpret_cast<std::int32_t &>(l));
-    }
-
-    template <class T>
-    inline typename std::enable_if<sizeof(T) == sizeof(std::int64_t) &&
-                                       std::is_signed<T>::value,
-                                   void>::type
-    loadLong(T &l)
-    {
-        loadValue(reinterpret_cast<std::int64_t &>(l));
-    }
-
-    template <class T>
-    inline typename std::enable_if<sizeof(T) == sizeof(std::uint32_t) &&
-                                       !std::is_signed<T>::value,
-                                   void>::type
-    loadLong(T &lu)
-    {
-        loadValue(reinterpret_cast<std::uint32_t &>(lu));
-    }
-
-    template <class T>
-    inline typename std::enable_if<sizeof(T) == sizeof(std::uint64_t) &&
-                                       !std::is_signed<T>::value,
-                                   void>::type
-    loadLong(T &lu)
-    {
-        loadValue(reinterpret_cast<std::uint64_t &>(lu));
-    }
-
-public:
-    template <class T>
-    inline typename std::enable_if<std::is_same<T, long>::value &&
-                                       sizeof(T) >= sizeof(std::int64_t) &&
-                                       !std::is_same<T, std::int64_t>::value,
-                                   void>::type
-    loadValue(T &t)
-    {
-        loadLong(t);
-    }
-
-    template <class T>
-    inline typename std::enable_if<std::is_same<T, unsigned long>::value &&
-                                       sizeof(T) >= sizeof(std::uint64_t) &&
-                                       !std::is_same<T, std::uint64_t>::value,
-                                   void>::type
-    loadValue(T &t)
-    {
-        loadLong(t);
-    }
-#endif
-
-private:
-    CEREAL_EXPORT double readNumber();
-
-    CEREAL_EXPORT int64_t readInt();
-
-    CEREAL_EXPORT uint64_t readUint();
-
-    void stringToNumber(std::string const &str, long long &val)
-    {
-        val = std::stoll(str);
-    }
-
-    void stringToNumber(std::string const &str, unsigned long long &val)
-    {
-        val = std::stoull(str);
-    }
-
-    void stringToNumber(std::string const &str, long double &val)
-    {
-        val = std::stold(str);
-    }
-
-public:
-    template <class T,
-              traits::EnableIf<
-                  std::is_arithmetic<T>::value, !std::is_same<T, long>::value,
-                  !std::is_same<T, unsigned long>::value,
-                  !std::is_same<T, std::int64_t>::value,
-                  !std::is_same<T, std::uint64_t>::value,
-                  !std::is_same<T, long long>::value,
-                  !std::is_same<T, unsigned long long>::value,
-                  (sizeof(T) >= sizeof(long double) ||
-                   sizeof(T) >= sizeof(long long))> = traits::sfinae>
-    inline void loadValue(T &val)
-    {
-        search();
-        if (itsKeyNotFound) {
-            itsKeyNotFound = false;
-            return;
-        }
-        std::string encoded;
-        loadValue(encoded);
-        stringToNumber(encoded, val);
-    }
+    CEREAL_EXPORT void loadBinaryValue(void *data, std::size_t size);
+    CEREAL_EXPORT void loadBinaryValue(void *data, std::size_t size,
+                                       char const *name);
 
     CEREAL_EXPORT void loadSize(size_type &size);
 
+    // Compatibility loadValue overloads
+    void loadValue(bool &val) { loadBool(val); }
+    void loadValue(float &val) { loadFloat(val); }
+    void loadValue(double &val) { loadDouble(val); }
+    void loadValue(long double &val) { loadLongDouble(val); }
+    void loadValue(std::string &val) { loadString(val); }
+    void loadValue(std::nullptr_t &) { loadNull(); }
+
+    template <class T>
+        requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+    void loadValue(T &val)
+    {
+        loadArithmetic(val);
+    }
+
+    template <class CharT, class Traits, class Alloc>
+        requires(!std::is_same_v<CharT, char>)
+    void loadValue(std::basic_string<CharT, Traits, Alloc> &val)
+    {
+        loadWideString(val);
+    }
+
+    //! @internal
+    CEREAL_EXPORT std::shared_ptr<void> getSharedPointer(std::uint32_t id);
+
+    //! @internal
+    CEREAL_EXPORT void registerSharedPointer(std::uint32_t id,
+                                             std::shared_ptr<void> ptr);
+
+    //! @internal
+    CEREAL_EXPORT std::string_view
+    getPolymorphicName(std::uint32_t id) const;
+
+    //! @internal
+    CEREAL_EXPORT void registerPolymorphicName(std::uint32_t id,
+                                               std::string_view name);
+
+    //! @internal
+    template <class T>
+    std::uint32_t loadClassVersion()
+    {
+        std::type_index const type(typeid(T));
+        std::uint32_t version = 0;
+        if (lookupLoadedClassVersion(type, version)) {
+            return version;
+        }
+        version = 0;
+        process(make_nvp("cereal_class_version", version));
+        storeLoadedClassVersion(type, version);
+        return version;
+    }
+
 private:
-    const char *itsNextName;
-    detail::CborNode itsRoot;
-    std::vector<Iterator> itsIteratorStack;
-    bool itsKeyNotFound;
-    bool m_ignoreMissingKeys =
-        true; //!< If true, silently skip missing keys (default preserves prior
-              //!< "ignore" semantics)
+    CEREAL_EXPORT std::span<std::byte const>
+    acquireBinarySpan(std::vector<std::byte> &scratch, bool &found);
+
+    CEREAL_EXPORT bool lookupLoadedClassVersion(std::type_index type,
+                                                std::uint32_t &version) const;
+    CEREAL_EXPORT void storeLoadedClassVersion(std::type_index type,
+                                               std::uint32_t version);
+
+    template <class T>
+    void loadArithmetic(T &val)
+    {
+        if constexpr (std::is_same_v<T, bool>) {
+            loadBool(val);
+        }
+        else if constexpr (std::is_same_v<T, float>) {
+            loadFloat(val);
+        }
+        else if constexpr (std::is_same_v<T, double>) {
+            loadDouble(val);
+        }
+        else if constexpr (std::is_same_v<T, long double>) {
+            loadLongDouble(val);
+        }
+        else if constexpr (std::is_signed_v<T>) {
+            std::int64_t tmp = 0;
+            if (loadInt(tmp)) {
+                val = static_cast<T>(tmp);
+            }
+        }
+        else {
+            std::uint64_t tmp = 0;
+            if (loadUint(tmp)) {
+                val = static_cast<T>(tmp);
+            }
+        }
+    }
+
+    template <class CharT, class Traits, class Alloc>
+    void loadWideString(std::basic_string<CharT, Traits, Alloc> &val)
+    {
+        std::vector<std::byte> scratch;
+        bool found = false;
+        auto const bytes = acquireBinarySpan(scratch, found);
+        if (!found) {
+            return;
+        }
+        val.resize(bytes.size() / sizeof(CharT));
+        if (!val.empty()) {
+            std::memcpy(val.data(), bytes.data(),
+                        val.size() * sizeof(CharT));
+        }
+    }
+
+    template <class T>
+    void process(T &&head)
+    {
+        using Decayed = std::remove_cvref_t<T>;
+
+        if constexpr (detail::is_specialization_of_v<Decayed, NameValuePair>) {
+            if (shouldIgnoreMissingKeys() && !hasName(head.name)) {
+                return;
+            }
+            setNextName(head.name);
+            process(head.value);
+        }
+        else if constexpr (detail::is_specialization_of_v<Decayed, SizeTag>) {
+            std::uint64_t sz = 0;
+            if (loadUint(sz)) {
+                head.size = static_cast<size_type>(sz);
+            }
+        }
+        else if constexpr (detail::is_specialization_of_v<Decayed, BinaryData>) {
+            loadBinaryValue(head.data, static_cast<std::size_t>(head.size));
+        }
+        else if constexpr (std::is_null_pointer_v<Decayed>) {
+            loadNull();
+        }
+        else if constexpr (std::is_arithmetic_v<Decayed>) {
+            loadArithmetic(head);
+        }
+        else if constexpr (std::is_enum_v<Decayed>) {
+            using Underlying = std::underlying_type_t<Decayed>;
+            Underlying raw = static_cast<Underlying>(head);
+            loadArithmetic(raw);
+            head = static_cast<Decayed>(raw);
+        }
+        else if constexpr (detail::is_specialization_of_v<Decayed,
+                                                          std::basic_string>) {
+            if constexpr (std::is_same_v<typename Decayed::value_type, char>) {
+                loadString(head);
+            }
+            else {
+                loadWideString(head);
+            }
+        }
+        else if constexpr (detail::is_specialization_of_v<Decayed,
+                                                          base_class>) {
+            using BaseT = typename Decayed::base_type;
+            if constexpr (traits::has_minimal_input_v<BaseT,
+                                                      CborInputArchive>) {
+                detail::dispatchInput(*this, *head.base_ptr);
+            }
+            else {
+                startNode();
+                detail::dispatchInput(*this, *head.base_ptr);
+                finishNode();
+            }
+        }
+        else {
+            if constexpr (traits::has_minimal_input_v<Decayed,
+                                                      CborInputArchive>) {
+                detail::dispatchInput(*this, head);
+            }
+            else {
+                startNode();
+                detail::dispatchInput(*this, head);
+                finishNode();
+            }
+        }
+    }
+
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
 };
-
-// ============================================================================
-// Prologues/Epilogues for CborArchive
-// ============================================================================
-template <class T>
-inline void prologue(CborOutputArchive &, NameValuePair<T> const &)
-{
-}
-
-template <class T>
-inline void prologue(CborInputArchive &, NameValuePair<T> const &)
-{
-}
-
-template <class T>
-inline void epilogue(CborOutputArchive &, NameValuePair<T> const &)
-{
-}
-
-template <class T>
-inline void epilogue(CborInputArchive &, NameValuePair<T> const &)
-{
-}
-
-template <class T>
-inline void prologue(CborOutputArchive &, DeferredData<T> const &)
-{
-}
-
-template <class T>
-inline void prologue(CborInputArchive &, DeferredData<T> const &)
-{
-}
-
-template <class T>
-inline void epilogue(CborOutputArchive &, DeferredData<T> const &)
-{
-}
-
-template <class T>
-inline void epilogue(CborInputArchive &, DeferredData<T> const &)
-{
-}
-
-template <class T>
-inline void prologue(CborOutputArchive &ar, SizeTag<T> const &)
-{
-    ar.makeArray();
-}
-
-template <class T>
-inline void prologue(CborInputArchive &, SizeTag<T> const &)
-{
-}
-
-template <class T>
-inline void epilogue(CborOutputArchive &, SizeTag<T> const &)
-{
-}
-
-template <class T>
-inline void epilogue(CborInputArchive &, SizeTag<T> const &)
-{
-}
-
-template <class T,
-          traits::EnableIf<!std::is_arithmetic<T>::value,
-                           !traits::has_minimal_base_class_serialization<
-                               T, traits::has_minimal_output_serialization,
-                               CborOutputArchive>::value,
-                           !traits::has_minimal_output_serialization<
-                               T, CborOutputArchive>::value> = traits::sfinae>
-inline void prologue(CborOutputArchive &ar, T const &)
-{
-    ar.startNode();
-}
-
-template <class T,
-          traits::EnableIf<!std::is_arithmetic<T>::value,
-                           !traits::has_minimal_base_class_serialization<
-                               T, traits::has_minimal_input_serialization,
-                               CborInputArchive>::value,
-                           !traits::has_minimal_input_serialization<
-                               T, CborInputArchive>::value> = traits::sfinae>
-inline void prologue(CborInputArchive &ar, T const &)
-{
-    ar.startNode();
-}
-
-template <class T,
-          traits::EnableIf<!std::is_arithmetic<T>::value,
-                           !traits::has_minimal_base_class_serialization<
-                               T, traits::has_minimal_output_serialization,
-                               CborOutputArchive>::value,
-                           !traits::has_minimal_output_serialization<
-                               T, CborOutputArchive>::value> = traits::sfinae>
-inline void epilogue(CborOutputArchive &ar, T const &)
-{
-    ar.finishNode();
-}
-
-template <class T,
-          traits::EnableIf<!std::is_arithmetic<T>::value,
-                           !traits::has_minimal_base_class_serialization<
-                               T, traits::has_minimal_input_serialization,
-                               CborInputArchive>::value,
-                           !traits::has_minimal_input_serialization<
-                               T, CborInputArchive>::value> = traits::sfinae>
-inline void epilogue(CborInputArchive &ar, T const &)
-{
-    ar.finishNode();
-}
-
-inline void prologue(CborOutputArchive &ar, std::nullptr_t const &)
-{
-    ar.writeName();
-}
-
-inline void prologue(CborInputArchive &, std::nullptr_t const &)
-{
-}
-
-inline void epilogue(CborOutputArchive &, std::nullptr_t const &)
-{
-}
-
-inline void epilogue(CborInputArchive &, std::nullptr_t const &)
-{
-}
-
-template <class T,
-          traits::EnableIf<std::is_arithmetic<T>::value> = traits::sfinae>
-inline void prologue(CborOutputArchive &ar, T const &)
-{
-    ar.writeName();
-}
-
-template <class T,
-          traits::EnableIf<std::is_arithmetic<T>::value> = traits::sfinae>
-inline void prologue(CborInputArchive &, T const &)
-{
-}
-
-template <class T,
-          traits::EnableIf<std::is_arithmetic<T>::value> = traits::sfinae>
-inline void epilogue(CborOutputArchive &, T const &)
-{
-}
-
-template <class T,
-          traits::EnableIf<std::is_arithmetic<T>::value> = traits::sfinae>
-inline void epilogue(CborInputArchive &, T const &)
-{
-}
-
-template <class CharT, class Traits, class Alloc>
-inline void prologue(CborOutputArchive &ar,
-                     std::basic_string<CharT, Traits, Alloc> const &)
-{
-    ar.writeName();
-}
-
-template <class CharT, class Traits, class Alloc>
-inline void prologue(CborInputArchive &,
-                     std::basic_string<CharT, Traits, Alloc> const &)
-{
-}
-
-template <class CharT, class Traits, class Alloc>
-inline void epilogue(CborOutputArchive &,
-                     std::basic_string<CharT, Traits, Alloc> const &)
-{
-}
-
-template <class CharT, class Traits, class Alloc>
-inline void epilogue(CborInputArchive &,
-                     std::basic_string<CharT, Traits, Alloc> const &)
-{
-}
-
-// ============================================================================
-// Prologue / Epilogue for BinaryData
-// These override the generic non-arithmetic catch-all so that BinaryData is
-// treated as a leaf value (byte string), not as a map/array node.
-// ============================================================================
-template <class T>
-inline void prologue(CborOutputArchive &ar, BinaryData<T> const &)
-{
-    ar.writeName();
-}
-
-template <class T>
-inline void prologue(CborInputArchive &, BinaryData<T> const &)
-{
-}
-
-template <class T>
-inline void epilogue(CborOutputArchive &, BinaryData<T> const &)
-{
-}
-
-template <class T>
-inline void epilogue(CborInputArchive &, BinaryData<T> const &)
-{
-}
-
-// ============================================================================
-// Cereal Serialization functions
-// ============================================================================
-template <class T>
-inline void CEREAL_SAVE_FUNCTION_NAME(CborOutputArchive &ar,
-                                      NameValuePair<T> const &t)
-{
-    ar.setNextName(t.name);
-    ar(t.value);
-}
-
-template <class T>
-inline void CEREAL_LOAD_FUNCTION_NAME(CborInputArchive &ar, NameValuePair<T> &t)
-{
-    // Skip completely when ignoring missing keys and the key is absent -
-    // leave t.value untouched.  When the user has opted into throwing on
-    // missing keys, fall through and let search() raise.
-    if (ar.shouldIgnoreMissingKeys() && !ar.hasName(t.name)) {
-        return;
-    }
-    ar.setNextName(t.name);
-    ar(t.value);
-}
-
-inline void CEREAL_SAVE_FUNCTION_NAME(CborOutputArchive &ar,
-                                      std::nullptr_t const &t)
-{
-    ar.saveValue(t);
-}
-
-inline void CEREAL_LOAD_FUNCTION_NAME(CborInputArchive &ar, std::nullptr_t &t)
-{
-    ar.loadValue(t);
-}
-
-//! Save raw binary data as a CBOR byte string.
-template <class T>
-inline void CEREAL_SAVE_FUNCTION_NAME(CborOutputArchive &ar,
-                                      BinaryData<T> const &bd)
-{
-    ar.saveBinaryValue(bd.data, static_cast<size_t>(bd.size));
-}
-
-//! Load raw binary data from a CBOR byte string.
-template <class T>
-inline void CEREAL_LOAD_FUNCTION_NAME(CborInputArchive &ar, BinaryData<T> &bd)
-{
-    ar.loadBinaryValue(bd.data, static_cast<size_t>(bd.size));
-}
-
-template <class T,
-          traits::EnableIf<std::is_arithmetic<T>::value> = traits::sfinae>
-inline void CEREAL_SAVE_FUNCTION_NAME(CborOutputArchive &ar, T const &t)
-{
-    ar.saveValue(t);
-}
-
-template <class T,
-          traits::EnableIf<std::is_arithmetic<T>::value> = traits::sfinae>
-inline void CEREAL_LOAD_FUNCTION_NAME(CborInputArchive &ar, T &t)
-{
-    ar.loadValue(t);
-}
-
-template <class CharT, class Traits, class Alloc>
-inline void
-CEREAL_SAVE_FUNCTION_NAME(CborOutputArchive &ar,
-                          std::basic_string<CharT, Traits, Alloc> const &str)
-{
-    ar.saveValue(str);
-}
-
-template <class CharT, class Traits, class Alloc>
-inline void
-CEREAL_LOAD_FUNCTION_NAME(CborInputArchive &ar,
-                          std::basic_string<CharT, Traits, Alloc> &str)
-{
-    ar.loadValue(str);
-}
-
-template <class T>
-inline void CEREAL_SAVE_FUNCTION_NAME(CborOutputArchive &ar,
-                                      SizeTag<T> const &st)
-{
-    if constexpr (traits::is_output_serializable<BinaryData<T>,
-                                                 CborOutputArchive>::value)
-    {
-        ar.writeName();
-        ar.saveValue(static_cast<uint64_t>(st.size));
-    }
-}
-
-template <class T>
-inline void CEREAL_LOAD_FUNCTION_NAME(CborInputArchive &ar, SizeTag<T> &st)
-{
-    if constexpr (traits::is_input_serializable<BinaryData<T>,
-                                                CborInputArchive>::value)
-    {
-        uint64_t size;
-        ar.loadValue(size);
-        st.size = static_cast<size_type>(size);
-    }
-    else {
-        ar.loadSize(st.size);
-    }
-}
-
 } // namespace cereal
-
-CEREAL_REGISTER_ARCHIVE(cereal::CborInputArchive)
-CEREAL_REGISTER_ARCHIVE(cereal::CborOutputArchive)
-CEREAL_SETUP_ARCHIVE_TRAITS(cereal::CborInputArchive, cereal::CborOutputArchive)
-#endif // CEREAL_ARCHIVES_CBOR_HPP_

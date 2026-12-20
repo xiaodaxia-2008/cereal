@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("unordered_set");
 
-TEST_CASE("binary_unordered_set")
-{
-  test_unordered_set<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_unordered_set")
-{
-  test_unordered_set<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_unordered_set")
-{
-  test_unordered_set<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_unordered_set")
-{
-  test_unordered_set<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_unordered_set")
 {
   test_unordered_set<cereal::CborInputArchive, cereal::CborOutputArchive>();

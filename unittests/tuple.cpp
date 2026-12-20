@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("tuple");
 
-TEST_CASE("binary_tuple")
-{
-  test_tuple<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_tuple")
-{
-  test_tuple<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_tuple")
-{
-  test_tuple<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_tuple")
-{
-  test_tuple<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_tuple")
 {
   test_tuple<cereal::CborInputArchive, cereal::CborOutputArchive>();

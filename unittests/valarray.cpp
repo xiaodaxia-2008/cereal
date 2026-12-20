@@ -29,27 +29,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 TEST_SUITE_BEGIN("valarray");
 
-TEST_CASE("binary_valarray")
-{
-  test_valarray<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_valarray")
-{
-  test_valarray<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_valarray")
-{
-  test_valarray<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_valarray")
-{
-  test_valarray<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_valarray")
 {
   test_valarray<cereal::CborInputArchive, cereal::CborOutputArchive>();

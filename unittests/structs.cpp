@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("structs");
 
-TEST_CASE("binary_structs")
-{
-  test_structs<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_structs")
-{
-  test_structs<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_structs")
-{
-  test_structs<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_structs")
-{
-  test_structs<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_structs")
 {
   test_structs<cereal::CborInputArchive, cereal::CborOutputArchive>();

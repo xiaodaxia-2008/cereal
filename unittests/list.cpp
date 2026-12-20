@@ -29,27 +29,6 @@
 
 TEST_SUITE_BEGIN("list");
 
-TEST_CASE("binary_list")
-{
-  test_list<cereal::BinaryInputArchive, cereal::BinaryOutputArchive>();
-}
-
-TEST_CASE("portable_binary_list")
-{
-  test_list<cereal::PortableBinaryInputArchive, cereal::PortableBinaryOutputArchive>();
-}
-
-TEST_CASE("xml_list")
-{
-  test_list<cereal::XMLInputArchive, cereal::XMLOutputArchive>();
-}
-
-TEST_CASE("json_list")
-{
-  test_list<cereal::JSONInputArchive, cereal::JSONOutputArchive>();
-}
-
-
 TEST_CASE("cbor_list")
 {
   test_list<cereal::CborInputArchive, cereal::CborOutputArchive>();

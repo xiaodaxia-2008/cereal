@@ -35,44 +35,36 @@
 
 namespace cereal
 {
-  //! Saving for std::array primitive types
-  //! using binary serialization, if supported
+  //! Saving for std::array (binary fast path for arithmetic types)
   template <class Archive, class T, size_t N> inline
-  typename std::enable_if<traits::is_output_serializable<BinaryData<T>, Archive>::value
-                          && std::is_arithmetic<T>::value, void>::type
-  CEREAL_SAVE_FUNCTION_NAME( Archive & ar, std::array<T, N> const & array )
+  void CEREAL_SAVE_FUNCTION_NAME( Archive & ar, std::array<T, N> const & array )
   {
-    ar( binary_data( array.data(), N*sizeof(T) ) );
+    if constexpr (traits::is_output_serializable<BinaryData<T>, Archive>::value &&
+                  std::is_arithmetic_v<T>)
+    {
+      ar( binary_data( array.data(), N * sizeof(T) ) );
+    }
+    else
+    {
+      for( auto const & i : array )
+        ar( i );
+    }
   }
 
-  //! Loading for std::array primitive types
-  //! using binary serialization, if supported
+  //! Loading for std::array (binary fast path for arithmetic types)
   template <class Archive, class T, size_t N> inline
-  typename std::enable_if<traits::is_input_serializable<BinaryData<T>, Archive>::value
-                          && std::is_arithmetic<T>::value, void>::type
-  CEREAL_LOAD_FUNCTION_NAME( Archive & ar, std::array<T, N> & array )
+  void CEREAL_LOAD_FUNCTION_NAME( Archive & ar, std::array<T, N> & array )
   {
-    ar( binary_data( array.data(), N*sizeof(T) ) );
-  }
-
-  //! Saving for std::array all other types
-  template <class Archive, class T, size_t N> inline
-  typename std::enable_if<!traits::is_output_serializable<BinaryData<T>, Archive>::value
-                          || !std::is_arithmetic<T>::value, void>::type
-  CEREAL_SAVE_FUNCTION_NAME( Archive & ar, std::array<T, N> const & array )
-  {
-    for( auto const & i : array )
-      ar( i );
-  }
-
-  //! Loading for std::array all other types
-  template <class Archive, class T, size_t N> inline
-  typename std::enable_if<!traits::is_input_serializable<BinaryData<T>, Archive>::value
-                          || !std::is_arithmetic<T>::value, void>::type
-  CEREAL_LOAD_FUNCTION_NAME( Archive & ar, std::array<T, N> & array )
-  {
-    for( auto & i : array )
-      ar( i );
+    if constexpr (traits::is_input_serializable<BinaryData<T>, Archive>::value &&
+                  std::is_arithmetic_v<T>)
+    {
+      ar( binary_data( array.data(), N * sizeof(T) ) );
+    }
+    else
+    {
+      for( auto & i : array )
+        ar( i );
+    }
   }
 } // namespace cereal
 

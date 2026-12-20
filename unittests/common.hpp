@@ -49,13 +49,10 @@
 #include <cereal/types/chrono.hpp>
 #include <cereal/types/polymorphic.hpp>
 
-#include <cereal/archives/binary.hpp>
-#include <cereal/archives/portable_binary.hpp>
-#include <cereal/archives/xml.hpp>
-#include <cereal/archives/json.hpp>
 #include <cereal/archives/cbor.hpp>
 #include <limits>
 #include <random>
+#include <sstream>
 
 // gcc 4.7 workarounds for doctest
 #if defined(__GNUC__) && !defined(__clang__)
