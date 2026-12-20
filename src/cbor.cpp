@@ -99,6 +99,16 @@ getAdditionalInfo(std::uint8_t initial) noexcept
     return initial & 0x1Fu;
 }
 
+// RFC 8949 break stop code is 0xFF ((major 7 << 5) | 31). Legacy FiberArt
+// CBOR archives emitted raw 0x1F (simple::break_code), which is reserved /
+// invalid in RFC 8949 (major 0, additional 31), so accepting both on decode
+// is unambiguous and preserves backward compatibility with legacy archives.
+[[nodiscard]] constexpr bool isBreakCode(std::uint8_t byte) noexcept
+{
+    return byte == initialByte(major::simple, simple::break_code) ||
+           byte == simple::break_code;
+}
+
 template <class UInt>
 [[nodiscard]] constexpr UInt toBigEndian(UInt value) noexcept
 {
@@ -249,7 +259,7 @@ inline void appendIndefiniteBytes(std::uint8_t const *&it,
                                   std::vector<std::byte> &out)
 {
     while (it < end) {
-        if (*it == 0xFFu) {
+        if (isBreakCode(*it)) {
             ++it;
             return;
         }
@@ -280,7 +290,7 @@ inline void appendIndefiniteText(std::uint8_t const *&it,
                                  std::uint8_t const *end, std::string &out)
 {
     while (it < end) {
-        if (*it == 0xFFu) {
+        if (isBreakCode(*it)) {
             ++it;
             return;
         }
@@ -328,7 +338,7 @@ inline void skipCborItem(std::uint8_t const *&it, std::uint8_t const *end,
     case major::tstr:
         if (additional == info::indefinite) {
             while (it < end) {
-                if (*it == 0xFFu) {
+                if (isBreakCode(*it)) {
                     ++it;
                     return;
                 }
@@ -361,7 +371,7 @@ inline void skipCborItem(std::uint8_t const *&it, std::uint8_t const *end,
     case major::array:
         if (additional == info::indefinite) {
             while (it < end) {
-                if (*it == 0xFFu) {
+                if (isBreakCode(*it)) {
                     ++it;
                     return;
                 }
@@ -380,7 +390,7 @@ inline void skipCborItem(std::uint8_t const *&it, std::uint8_t const *end,
     case major::map:
         if (additional == info::indefinite) {
             while (it < end) {
-                if (*it == 0xFFu) {
+                if (isBreakCode(*it)) {
                     ++it;
                     return;
                 }
@@ -571,7 +581,8 @@ struct CborOutputArchive::Impl
             switch (nodeStack.back().type) {
             case NodeType::InArray:
             case NodeType::InObject:
-                appendByte(*buf, simple::break_code | (major::simple << 5));
+                appendByte(*buf,
+                           initialByte(major::simple, simple::break_code));
                 break;
             case NodeType::StartArray:
                 appendByte(*buf, initialByte(major::array, 0));
@@ -1007,7 +1018,7 @@ struct CborInputArchive::Impl
         if (frame.cursor >= end) {
             throw Exception("Unexpected end of CBOR data");
         }
-        if (!frame.definite && *frame.cursor == 0xFFu) {
+        if (!frame.definite && isBreakCode(*frame.cursor)) {
             return false;
         }
 
@@ -1039,7 +1050,7 @@ struct CborInputArchive::Impl
         }
         else {
             while (it < end) {
-                if (*it == 0xFFu) {
+                if (isBreakCode(*it)) {
                     ++it;
                     frame.endPtr = it;
                     frame.indexed = true;
@@ -1103,7 +1114,7 @@ struct CborInputArchive::Impl
             if (frame.cursor >= end) {
                 throw Exception("Unexpected end of CBOR data");
             }
-            if (!frame.definite && *frame.cursor == 0xFFu) {
+            if (!frame.definite && isBreakCode(*frame.cursor)) {
                 throw Exception("No more objects in CBOR input");
             }
             valPtr = frame.cursor;
@@ -1197,7 +1208,7 @@ struct CborInputArchive::Impl
                 return it;
             }
             while (it < end) {
-                if (*it == 0xFFu) {
+                if (isBreakCode(*it)) {
                     return it + 1;
                 }
                 skipCborItem(it, end, depth);
@@ -1213,7 +1224,7 @@ struct CborInputArchive::Impl
                 return it;
             }
             while (it < end) {
-                if (*it == 0xFFu) {
+                if (isBreakCode(*it)) {
                     return it + 1;
                 }
                 skipCborItem(it, end, depth);
@@ -1603,7 +1614,7 @@ void CborInputArchive::loadSize(size_type &size)
         std::uint8_t const *it = frame.cursor;
         std::uint64_t count = 0;
         while (it < m_impl->end) {
-            if (*it == 0xFFu) {
+            if (isBreakCode(*it)) {
                 size = static_cast<size_type>(count);
                 return;
             }

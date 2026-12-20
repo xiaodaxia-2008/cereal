@@ -279,4 +279,77 @@ TEST_CASE("handcrafted_indefinite_cbor_and_tags")
     CHECK_EQ(blob[2], 0xCC);
 }
 
+TEST_CASE("legacy_0x1f_break_codes_and_encoder_emits_0xff")
+{
+    // Legacy FiberArt CBOR archive format: indefinite map, nested indefinite
+    // array, nested indefinite map, indefinite bstr/tstr terminated with 0x1F,
+    // plus trailing NUL padding bytes.
+    std::vector<std::uint8_t> legacy = {
+        0xBF,                               // root indefinite map
+        0x61, 'm',                          // "m": {"x": 7, "y": 8}
+        0xBF, 0x61, 'x', 0x07, 0x61, 'y', 0x08, 0x1F,
+        0x61, 'a',                          // "a": [10, 20, 30]
+        0x9F, 0x0A, 0x14, 0x18, 0x1E, 0x1F,
+        0x61, 's',                          // "s": "ok"
+        0x7F, 0x61, 'o', 0x61, 'k', 0x1F,
+        0x61, 'b',                          // "b": {0x11, 0x22}
+        0x5F, 0x41, 0x11, 0x41, 0x22, 0x1F,
+        0x64, 's', 'k', 'i', 'p',           // unread nested indef map/array
+        0xBF, 0x61, 'z', 0x9F, 0x01, 0x02, 0x1F, 0x1F,
+        0x1F,                               // end root map
+        0x00, 0x00, 0x00, 0x00              // trailing NUL padding
+    };
+
+    // Out-of-order read exercises ensureIndexed, hasName, skipCborItem,
+    // skipRemainingChild, and loadSize on 0x1F-terminated containers.
+    {
+        cereal::CborInputArchive iar(legacy);
+        CHECK(iar.hasName("b"));
+        CHECK(iar.hasName("a"));
+        CHECK_FALSE(iar.hasName("missing"));
+
+        std::uint8_t blob[2]{};
+        iar(cereal::make_nvp("b", cereal::binary_data(blob, sizeof(blob))));
+        CHECK_EQ(blob[0], 0x11);
+        CHECK_EQ(blob[1], 0x22);
+
+        std::string s;
+        iar(cereal::make_nvp("s", s));
+        CHECK_EQ(s, "ok");
+
+        iar.setNextName("a");
+        iar.startNode();
+        cereal::size_type count = 0;
+        iar.loadSize(count);
+        CHECK_EQ(count, 3u);
+        int first = 0;
+        iar(first);
+        CHECK_EQ(first, 10);
+        // Leave remaining elements unread to exercise skipRemainingChild.
+        iar.finishNode();
+
+        iar.setNextName("m");
+        iar.startNode();
+        int x = 0;
+        iar(cereal::make_nvp("x", x));
+        CHECK_EQ(x, 7);
+        // Leave "y" unread to exercise skipRemainingChild on indefinite map.
+        iar.finishNode();
+    }
+
+    // Encoder must emit RFC 8949 standard 0xFF (never 0x1F) and no trailing NUL.
+    std::vector<std::byte> encoded;
+    {
+        cereal::CborOutputArchive oar(encoded);
+        std::vector<int> vals{1, 2, 3};
+        oar(cereal::make_nvp("vals", vals));
+    }
+    REQUIRE_FALSE(encoded.empty());
+    CHECK_EQ(static_cast<std::uint8_t>(encoded.back()), 0xFFu);
+    CHECK_NE(static_cast<std::uint8_t>(encoded.back()), 0x1Fu);
+    for (std::byte b : encoded) {
+        CHECK_NE(static_cast<std::uint8_t>(b), 0x1Fu);
+    }
+}
+
 TEST_SUITE_END();
