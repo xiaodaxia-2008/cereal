@@ -370,13 +370,53 @@ struct ContiguousVec3
     }
 };
 
+struct NonTrivialAssignVec3
+{
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+
+    NonTrivialAssignVec3() = default;
+    NonTrivialAssignVec3(double x_, double y_, double z_) : x(x_), y(y_), z(z_)
+    {
+    }
+    NonTrivialAssignVec3(NonTrivialAssignVec3 const &) = default;
+    NonTrivialAssignVec3(NonTrivialAssignVec3 &&) = default;
+    NonTrivialAssignVec3 &operator=(NonTrivialAssignVec3 const &other)
+    {
+        x = other.x;
+        y = other.y;
+        z = other.z;
+        return *this;
+    }
+
+    bool operator==(NonTrivialAssignVec3 const &) const = default;
+
+    template <class Archive>
+    void serialize(Archive &ar)
+    {
+        ar(x, y, z);
+    }
+};
+
+static_assert(std::is_standard_layout_v<NonTrivialAssignVec3>);
+static_assert(std::is_trivially_destructible_v<NonTrivialAssignVec3>);
+static_assert(!std::is_trivially_copyable_v<NonTrivialAssignVec3>);
+
 namespace cereal::traits
 {
 template <>
 struct is_binary_contiguous<ContiguousVec3> : std::true_type
 {
 };
+
+template <>
+struct is_binary_contiguous<NonTrivialAssignVec3> : std::true_type
+{
+};
 } // namespace cereal::traits
+
+static_assert(cereal::traits::is_binary_contiguous_v<NonTrivialAssignVec3>);
 
 TEST_CASE("binary_contiguous_vector_and_array_with_legacy_fallback")
 {
@@ -493,6 +533,40 @@ TEST_CASE("binary_contiguous_vector_and_array_with_legacy_fallback")
         iar(cereal::make_nvp("arr", legacy_arr_in));
     }
     CHECK_EQ(legacy_arr_in, arr_out);
+
+    // Explicit opt-in for standard-layout, trivially-destructible types with
+    // user-defined operator= (e.g., fixed-size Eigen::Matrix).
+    std::vector<NonTrivialAssignVec3> const nt_out{{1.0, 2.0, 3.0},
+                                                   {-4.5, 5.5, 6.25}};
+    std::vector<std::byte> nt_buf;
+    {
+        cereal::CborOutputArchive oar(nt_buf);
+        oar(cereal::make_nvp("pts", nt_out));
+    }
+    REQUIRE(nt_buf.size() > 6);
+    CHECK_EQ(static_cast<std::uint8_t>(nt_buf[5]), 0x82u);
+    CHECK_EQ(static_cast<std::uint8_t>(nt_buf[6]), 0x02u);
+
+    std::vector<NonTrivialAssignVec3> nt_in;
+    {
+        cereal::CborInputArchive iar(nt_buf);
+        iar(cereal::make_nvp("pts", nt_in));
+    }
+    CHECK_EQ(nt_in, nt_out);
+
+    std::vector<std::uint8_t> legacy_nt = {0xBF, 0x63, 'p', 't',
+                                           's',  0x9F, 0x02};
+    append_vec3_map(legacy_nt, {nt_out[0].x, nt_out[0].y, nt_out[0].z});
+    append_vec3_map(legacy_nt, {nt_out[1].x, nt_out[1].y, nt_out[1].z});
+    legacy_nt.push_back(0x1F);
+    legacy_nt.push_back(0x1F);
+
+    std::vector<NonTrivialAssignVec3> legacy_nt_in;
+    {
+        cereal::CborInputArchive iar(legacy_nt);
+        iar(cereal::make_nvp("pts", legacy_nt_in));
+    }
+    CHECK_EQ(legacy_nt_in, nt_out);
 }
 
 TEST_SUITE_END();

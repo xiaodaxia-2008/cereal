@@ -48,15 +48,17 @@ using DisableIf = std::enable_if_t<!(Conditions || ...), detail::sfinae>;
 
 template <class T>
 struct is_binary_contiguous
-    : std::bool_constant<std::is_arithmetic_v<T> ||
-                         std::is_same_v<T, std::byte>>
+    : std::bool_constant<(std::is_arithmetic_v<T> ||
+                          std::is_same_v<T, std::byte>) &&
+                         std::is_trivially_copyable_v<T>>
 {
 };
 
 template <class T>
 inline constexpr bool is_binary_contiguous_v =
     is_binary_contiguous<std::remove_cvref_t<T>>::value &&
-    std::is_trivially_copyable_v<std::remove_cvref_t<T>>;
+    std::is_standard_layout_v<std::remove_cvref_t<T>> &&
+    std::is_trivially_destructible_v<std::remove_cvref_t<T>>;
 
 template <class T>
 struct is_string : std::false_type
