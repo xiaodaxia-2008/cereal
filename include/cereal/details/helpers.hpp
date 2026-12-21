@@ -101,24 +101,6 @@ inline NameValuePair<T> make_nvp(char const *name, T &&value)
     return {name, std::forward<T>(value)};
 }
 
-template <class Archive, class T>
-inline NameValuePair<T> make_nvp(std::string_view name, T &&value)
-{
-    return {name, std::forward<T>(value)};
-}
-
-template <class Archive, class T>
-inline NameValuePair<T> make_nvp(std::string const &name, T &&value)
-{
-    return {std::string_view(name), std::forward<T>(value)};
-}
-
-template <class Archive, class T>
-inline NameValuePair<T> make_nvp(char const *name, T &&value)
-{
-    return {name, std::forward<T>(value)};
-}
-
 #define CEREAL_NVP(T) ::cereal::make_nvp(#T, T)
 #define CEREAL_NVP_(name, value) ::cereal::make_nvp(name, value)
 

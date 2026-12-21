@@ -5,6 +5,7 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -21,9 +22,6 @@ namespace cereal
 {
 namespace traits
 {
-using yes = std::true_type;
-using no = std::false_type;
-
 namespace detail
 {
 template <class T>
@@ -48,20 +46,17 @@ using EnableIf = std::enable_if_t<(Conditions && ...), detail::sfinae>;
 template <bool... Conditions>
 using DisableIf = std::enable_if_t<!(Conditions || ...), detail::sfinae>;
 
-struct TextArchive
+template <class T>
+struct is_binary_contiguous
+    : std::bool_constant<std::is_arithmetic_v<T> ||
+                         std::is_same_v<T, std::byte>>
 {
 };
 
-template <class A>
-struct is_text_archive : std::false_type
-{
-};
-
-template <class ArchiveT, class CerealArchiveT>
-struct is_same_archive
-    : std::is_same<std::decay_t<ArchiveT>, CerealArchiveT>
-{
-};
+template <class T>
+inline constexpr bool is_binary_contiguous_v =
+    is_binary_contiguous<std::remove_cvref_t<T>>::value &&
+    std::is_trivially_copyable_v<std::remove_cvref_t<T>>;
 
 template <class T>
 struct is_string : std::false_type
@@ -295,18 +290,6 @@ inline constexpr bool has_minimal_input_v =
            HasMemberVersionedLoadMinimal<T, InAr> ||
            HasNonMemberLoadMinimal<T, InAr> ||
            HasNonMemberVersionedLoadMinimal<T, InAr>);
-
-template <class T, class OutAr>
-struct has_minimal_output_serialization
-    : std::bool_constant<has_minimal_output_v<T, OutAr>>
-{
-};
-
-template <class T, class InAr>
-struct has_minimal_input_serialization
-    : std::bool_constant<has_minimal_input_v<T, InAr>>
-{
-};
 
 // ----------------------------------------------------------------------------
 // is_output_serializable / is_input_serializable

@@ -28,7 +28,7 @@
     }                                                                          \
     CEREAL_BIND_TO_ARCHIVES(T)
 
-#define CEREAL_REGISTER_TYPE_WITH_NAME_TO_ARCHIVES(T, Name)                    \
+#define CEREAL_REGISTER_TYPE_WITH_NAME(T, Name)                                \
     namespace cereal                                                           \
     {                                                                          \
     namespace detail                                                           \
@@ -41,9 +41,6 @@
     }                                                                          \
     }                                                                          \
     CEREAL_BIND_TO_ARCHIVES(T)
-
-#define CEREAL_REGISTER_TYPE_WITH_NAME(T, Name)                                \
-    CEREAL_REGISTER_TYPE_WITH_NAME_TO_ARCHIVES(T, Name)
 
 #define CEREAL_REGISTER_TYPE_ALIAS_IMPL(T, Alias, Line)                        \
     namespace                                                                  \

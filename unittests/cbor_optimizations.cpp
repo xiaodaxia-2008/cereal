@@ -25,12 +25,15 @@ private:
 };
 
 #include <cereal/archives/cbor.hpp>
+#include <cereal/types/array.hpp>
 #include <cereal/types/string.hpp>
 #include <cereal/types/vector.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <span>
 #include <sstream>
@@ -350,6 +353,146 @@ TEST_CASE("legacy_0x1f_break_codes_and_encoder_emits_0xff")
     for (std::byte b : encoded) {
         CHECK_NE(static_cast<std::uint8_t>(b), 0x1Fu);
     }
+}
+
+struct ContiguousVec3
+{
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+
+    bool operator==(ContiguousVec3 const &) const = default;
+
+    template <class Archive>
+    void serialize(Archive &ar)
+    {
+        ar(x, y, z);
+    }
+};
+
+namespace cereal::traits
+{
+template <>
+struct is_binary_contiguous<ContiguousVec3> : std::true_type
+{
+};
+} // namespace cereal::traits
+
+TEST_CASE("binary_contiguous_vector_and_array_with_legacy_fallback")
+{
+    // Non-empty vector uses definite array [size, bstr] (0x82 header).
+    std::vector<ContiguousVec3> const out{{1.0, 2.0, 3.0}, {4.5, -5.5, 6.25}};
+    std::vector<std::byte> buf;
+    {
+        cereal::CborOutputArchive oar(buf);
+        oar(cereal::make_nvp("pts", out));
+    }
+    // Root: 0xBF "pts" 0x82 0x02 <bstr 48 bytes> 0xFF
+    REQUIRE(buf.size() > 6);
+    CHECK_EQ(static_cast<std::uint8_t>(buf[5]), 0x82u);
+    CHECK_EQ(static_cast<std::uint8_t>(buf[6]), 0x02u);
+    CHECK_EQ(static_cast<std::uint8_t>(buf.back()), 0xFFu);
+
+    std::vector<ContiguousVec3> in;
+    {
+        cereal::CborInputArchive iar(buf);
+        iar(cereal::make_nvp("pts", in));
+    }
+    CHECK_EQ(in, out);
+
+    // Empty vector round-trips cleanly.
+    std::vector<ContiguousVec3> const empty_out;
+    std::vector<std::byte> empty_buf;
+    {
+        cereal::CborOutputArchive oar(empty_buf);
+        oar(cereal::make_nvp("pts", empty_out));
+    }
+    std::vector<ContiguousVec3> empty_in{{9.0, 9.0, 9.0}};
+    {
+        cereal::CborInputArchive iar(empty_buf);
+        iar(cereal::make_nvp("pts", empty_in));
+    }
+    CHECK(empty_in.empty());
+
+    // Handcrafted legacy empty vector: {"pts": [0]} with 0x1F break.
+    std::vector<std::uint8_t> const legacy_empty = {
+        0xBF, 0x63, 'p', 't', 's', 0x9F, 0x00, 0x1F, 0x1F
+    };
+    std::vector<ContiguousVec3> legacy_empty_in{{1.0, 2.0, 3.0}};
+    {
+        cereal::CborInputArchive iar(legacy_empty);
+        iar(cereal::make_nvp("pts", legacy_empty_in));
+    }
+    CHECK(legacy_empty_in.empty());
+
+    // Handcrafted legacy non-empty vector encoded element-by-element as maps.
+    auto append_f64 = [](std::vector<std::uint8_t> &dst, double v) {
+        dst.push_back(0xFB);
+        std::uint64_t bits = 0;
+        std::memcpy(&bits, &v, sizeof(bits));
+        for (int s = 56; s >= 0; s -= 8) {
+            dst.push_back(static_cast<std::uint8_t>((bits >> s) & 0xFFu));
+        }
+    };
+    auto append_vec3_map = [&](std::vector<std::uint8_t> &dst,
+                               ContiguousVec3 const &v) {
+        dst.push_back(0xBF);
+        for (std::uint8_t idx = 0; idx < 3; ++idx) {
+            dst.push_back(0x66);
+            dst.push_back('v');
+            dst.push_back('a');
+            dst.push_back('l');
+            dst.push_back('u');
+            dst.push_back('e');
+            dst.push_back(static_cast<std::uint8_t>('0' + idx));
+            append_f64(dst, idx == 0 ? v.x : (idx == 1 ? v.y : v.z));
+        }
+        dst.push_back(0x1F);
+    };
+
+    std::vector<std::uint8_t> legacy_vec = {
+        0xBF, 0x63, 'p', 't', 's', 0x9F, 0x02
+    };
+    append_vec3_map(legacy_vec, out[0]);
+    append_vec3_map(legacy_vec, out[1]);
+    legacy_vec.push_back(0x1F);
+    legacy_vec.push_back(0x1F);
+
+    std::vector<ContiguousVec3> legacy_in;
+    {
+        cereal::CborInputArchive iar(legacy_vec);
+        iar(cereal::make_nvp("pts", legacy_in));
+    }
+    CHECK_EQ(legacy_in, out);
+
+    // std::array bulk-binary round-trip and legacy element-by-element fallback.
+    std::array<ContiguousVec3, 2> const arr_out{out[0], out[1]};
+    std::vector<std::byte> arr_buf;
+    {
+        cereal::CborOutputArchive oar(arr_buf);
+        oar(cereal::make_nvp("arr", arr_out));
+    }
+    std::array<ContiguousVec3, 2> arr_in{};
+    {
+        cereal::CborInputArchive iar(arr_buf);
+        iar(cereal::make_nvp("arr", arr_in));
+    }
+    CHECK_EQ(arr_in, arr_out);
+
+    std::vector<std::uint8_t> legacy_arr = {
+        0xBF, 0x63, 'a', 'r', 'r', 0x9F
+    };
+    append_vec3_map(legacy_arr, arr_out[0]);
+    append_vec3_map(legacy_arr, arr_out[1]);
+    legacy_arr.push_back(0xFF);
+    legacy_arr.push_back(0xFF);
+
+    std::array<ContiguousVec3, 2> legacy_arr_in{};
+    {
+        cereal::CborInputArchive iar(legacy_arr);
+        iar(cereal::make_nvp("arr", legacy_arr_in));
+    }
+    CHECK_EQ(legacy_arr_in, arr_out);
 }
 
 TEST_SUITE_END();

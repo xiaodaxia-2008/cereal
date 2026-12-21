@@ -35,12 +35,11 @@
 
 namespace cereal
 {
-  //! Saving for std::array (binary fast path for arithmetic types)
+  //! Saving for std::array (binary fast path for contiguous types)
   template <class Archive, class T, size_t N> inline
   void CEREAL_SAVE_FUNCTION_NAME( Archive & ar, std::array<T, N> const & array )
   {
-    if constexpr (traits::is_output_serializable<BinaryData<T>, Archive>::value &&
-                  std::is_arithmetic_v<T>)
+    if constexpr (traits::is_binary_contiguous_v<T>)
     {
       ar( binary_data( array.data(), N * sizeof(T) ) );
     }
@@ -51,20 +50,20 @@ namespace cereal
     }
   }
 
-  //! Loading for std::array (binary fast path for arithmetic types)
+  //! Loading for std::array (binary fast path with legacy fallback)
   template <class Archive, class T, size_t N> inline
   void CEREAL_LOAD_FUNCTION_NAME( Archive & ar, std::array<T, N> & array )
   {
-    if constexpr (traits::is_input_serializable<BinaryData<T>, Archive>::value &&
-                  std::is_arithmetic_v<T>)
+    if constexpr (traits::is_binary_contiguous_v<T>)
     {
-      ar( binary_data( array.data(), N * sizeof(T) ) );
+      if (ar.isNextBinary())
+      {
+        ar( binary_data( array.data(), N * sizeof(T) ) );
+        return;
+      }
     }
-    else
-    {
-      for( auto & i : array )
-        ar( i );
-    }
+    for( auto & i : array )
+      ar( i );
   }
 } // namespace cereal
 

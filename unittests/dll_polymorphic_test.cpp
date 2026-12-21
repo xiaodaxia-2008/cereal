@@ -7,6 +7,9 @@
 #include <cereal/types/memory.hpp>
 #include <cereal/types/polymorphic.hpp>
 
+#include <cstddef>
+#include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -63,6 +66,24 @@ TEST_CASE("cross_dll_roundtrip_dedup_esft_and_alias")
     auto aliasLeaf = std::dynamic_pointer_cast<dlltest::Leaf>(i_alias);
     REQUIRE(aliasLeaf);
     CHECK_EQ(aliasLeaf->name(), "cross_dll");
+}
+
+TEST_CASE("cross_dll_non_polymorphic_class_version_fwd_only")
+{
+    dlltest::VersionedFwdOnly const out(123);
+    std::vector<std::byte> buf;
+    {
+        cereal::CborOutputArchive oar(buf);
+        oar(cereal::make_nvp("item", out));
+    }
+
+    dlltest::VersionedFwdOnly in;
+    {
+        cereal::CborInputArchive iar(buf);
+        iar(cereal::make_nvp("item", in));
+    }
+    CHECK_EQ(in.value(), 123);
+    CHECK_EQ(in.seenVersion(), 7u);
 }
 
 TEST_SUITE_END();

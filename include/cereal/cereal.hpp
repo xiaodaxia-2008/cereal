@@ -17,29 +17,29 @@
 #include "cereal/types/base_class.hpp"
 #include "cereal/types/common.hpp"
 
-#define CEREAL_CLASS_VERSION(TYPE, VERSION_NUMBER)                             \
-    namespace cereal                                                           \
-    {                                                                          \
-    namespace detail                                                           \
+#define CEREAL_CLASS_VERSION_IMPL(TYPE, VERSION_NUMBER, LINE)                  \
+    namespace cereal::detail                                                   \
     {                                                                          \
     template <>                                                                \
     struct Version<TYPE>                                                       \
     {                                                                          \
         static std::uint32_t registerVersion()                                 \
         {                                                                      \
-            const std::uint32_t v = static_cast<std::uint32_t>(VERSION_NUMBER);\
+            std::uint32_t const v = static_cast<std::uint32_t>(VERSION_NUMBER);\
             registerClassVersion(typeid(TYPE), v);                             \
             return v;                                                          \
         }                                                                      \
         static inline const std::uint32_t version = registerVersion();         \
     };                                                                         \
     }                                                                          \
+    namespace                                                                  \
+    {                                                                          \
+    [[maybe_unused]] const std::uint32_t cereal_class_version_init_##LINE =    \
+        ::cereal::detail::Version<TYPE>::version;                              \
     }
 
-namespace cereal
-{
-template <typename Archive>
-concept CanCheckName = requires(Archive const &ar) {
-    { ar.hasName("dummy") } -> std::convertible_to<bool>;
-};
-} // namespace cereal
+#define CEREAL_CLASS_VERSION_EXPAND(TYPE, VERSION_NUMBER, LINE)                \
+    CEREAL_CLASS_VERSION_IMPL(TYPE, VERSION_NUMBER, LINE)
+
+#define CEREAL_CLASS_VERSION(TYPE, VERSION_NUMBER)                             \
+    CEREAL_CLASS_VERSION_EXPAND(TYPE, VERSION_NUMBER, __COUNTER__)

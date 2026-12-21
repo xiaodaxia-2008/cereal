@@ -35,25 +35,27 @@
 
 namespace cereal
 {
-  //! Serialization for non-bool std::vectors (binary fast path for arithmetic types)
+  //! Serialization for non-bool std::vectors (binary fast path for contiguous types)
   template <class Archive, class T, class A>
     requires(!std::is_same_v<T, bool>)
   inline void CEREAL_SAVE_FUNCTION_NAME( Archive & ar, std::vector<T, A> const & vector )
   {
-    ar( make_size_tag( static_cast<size_type>(vector.size()) ) );
-    if constexpr (traits::is_output_serializable<BinaryData<T>, Archive>::value &&
-                  std::is_arithmetic_v<T>)
+    if constexpr (traits::is_binary_contiguous_v<T>)
     {
+      ar.makeDefiniteArray( 2 );
+      ar( make_size_tag( static_cast<size_type>(vector.size()) ) );
       ar( binary_data( vector.data(), vector.size() * sizeof(T) ) );
     }
     else
     {
-      for(auto && v : vector)
+      ar.makeDefiniteArray( 1 + static_cast<std::uint64_t>(vector.size()) );
+      ar( make_size_tag( static_cast<size_type>(vector.size()) ) );
+      for(auto const & v : vector)
         ar( v );
     }
   }
 
-  //! Deserialization for non-bool std::vectors (binary fast path for arithmetic types)
+  //! Deserialization for non-bool std::vectors (binary fast path with legacy fallback)
   template <class Archive, class T, class A>
     requires(!std::is_same_v<T, bool>)
   inline void CEREAL_LOAD_FUNCTION_NAME( Archive & ar, std::vector<T, A> & vector )
@@ -62,22 +64,29 @@ namespace cereal
     ar( make_size_tag( size ) );
 
     vector.resize( static_cast<std::size_t>( size ) );
-    if constexpr (traits::is_input_serializable<BinaryData<T>, Archive>::value &&
-                  std::is_arithmetic_v<T>)
+    if constexpr (traits::is_binary_contiguous_v<T>)
     {
-      ar( binary_data( vector.data(), static_cast<std::size_t>( size ) * sizeof(T) ) );
+      if (size > 0 && ar.isNextBinary())
+      {
+        ar( binary_data( vector.data(), static_cast<std::size_t>( size ) * sizeof(T) ) );
+        return;
+      }
+      if (size == 0)
+      {
+        if (ar.isNextBinary())
+          ar( binary_data( static_cast<void *>(nullptr), 0 ) );
+        return;
+      }
     }
-    else
-    {
-      for(auto && v : vector)
-        ar( v );
-    }
+    for(auto & v : vector)
+      ar( v );
   }
 
   //! Serialization for bool vector types
   template <class Archive, class A> inline
   void CEREAL_SAVE_FUNCTION_NAME( Archive & ar, std::vector<bool, A> const & vector )
   {
+    ar.makeDefiniteArray( 1 + static_cast<std::uint64_t>(vector.size()) );
     ar( make_size_tag( static_cast<size_type>(vector.size()) ) ); // number of elements
     for(const auto v : vector)
       ar( static_cast<bool>(v) );

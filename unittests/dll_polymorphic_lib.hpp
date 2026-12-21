@@ -2,6 +2,7 @@
 
 #include <cereal/fwd.hpp>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -68,4 +69,23 @@ private:
 
 DLL_POLY_EXPORT std::shared_ptr<Base> makeLeaf(int id, int midVal,
                                                std::string name);
+
+// Non-polymorphic class declared using only <cereal/fwd.hpp>, with
+// CEREAL_CLASS_VERSION defined exclusively in dll_polymorphic_lib.cpp.
+class DLL_POLY_EXPORT VersionedFwdOnly
+{
+public:
+    VersionedFwdOnly() = default;
+    explicit VersionedFwdOnly(int val);
+
+    int value() const { return m_value; }
+    std::uint32_t seenVersion() const { return m_seenVersion; }
+
+    void save(cereal::CborOutputArchive &ar, std::uint32_t version) const;
+    void load(cereal::CborInputArchive &ar, std::uint32_t version);
+
+private:
+    int m_value = 0;
+    std::uint32_t m_seenVersion = 0;
+};
 } // namespace dlltest

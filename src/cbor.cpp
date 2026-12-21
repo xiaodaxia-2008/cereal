@@ -527,13 +527,16 @@ struct CborOutputArchive::Impl
         StartObject,
         InObject,
         StartArray,
-        InArray
+        InArray,
+        StartDefiniteArray,
+        InDefiniteArray
     };
 
     struct Frame
     {
         NodeType type;
         std::uint32_t nameCounter = 0;
+        std::uint64_t arrayCount = 0;
     };
 
     std::ostream *stream = nullptr;
@@ -585,7 +588,10 @@ struct CborOutputArchive::Impl
                            initialByte(major::simple, simple::break_code));
                 break;
             case NodeType::StartArray:
+            case NodeType::StartDefiniteArray:
                 appendByte(*buf, initialByte(major::array, 0));
+                break;
+            case NodeType::InDefiniteArray:
                 break;
             case NodeType::StartObject:
                 appendByte(*buf, initialByte(major::map, 0));
@@ -602,12 +608,18 @@ struct CborOutputArchive::Impl
             appendByte(*buf, initialByte(major::array, info::indefinite));
             frame.type = NodeType::InArray;
         }
+        else if (frame.type == NodeType::StartDefiniteArray) {
+            encodeArg(*buf, major::array, frame.arrayCount);
+            frame.type = NodeType::InDefiniteArray;
+        }
         else if (frame.type == NodeType::StartObject) {
             appendByte(*buf, initialByte(major::map, info::indefinite));
             frame.type = NodeType::InObject;
         }
 
-        if (frame.type == NodeType::InArray) {
+        if (frame.type == NodeType::InArray ||
+            frame.type == NodeType::InDefiniteArray)
+        {
             hasNextName = false;
             nextName = {};
             return;
@@ -633,13 +645,12 @@ struct CborOutputArchive::Impl
     }
 };
 
-CborOutputArchive::CborOutputArchive(std::ostream &stream, Options const &)
+CborOutputArchive::CborOutputArchive(std::ostream &stream)
     : m_impl(std::make_unique<Impl>(stream))
 {
 }
 
-CborOutputArchive::CborOutputArchive(std::vector<std::byte> &buffer,
-                                     Options const &)
+CborOutputArchive::CborOutputArchive(std::vector<std::byte> &buffer)
     : m_impl(std::make_unique<Impl>(buffer))
 {
 }
@@ -672,7 +683,10 @@ void CborOutputArchive::finishNode()
     auto &buf = *m_impl->buf;
     switch (m_impl->nodeStack.back().type) {
     case Impl::NodeType::StartArray:
+    case Impl::NodeType::StartDefiniteArray:
         appendByte(buf, initialByte(major::array, 0));
+        break;
+    case Impl::NodeType::InDefiniteArray:
         break;
     case Impl::NodeType::StartObject:
         appendByte(buf, initialByte(major::map, 0));
@@ -687,7 +701,17 @@ void CborOutputArchive::finishNode()
 
 void CborOutputArchive::makeArray()
 {
-    m_impl->nodeStack.back().type = Impl::NodeType::StartArray;
+    auto &frame = m_impl->nodeStack.back();
+    if (frame.type == Impl::NodeType::StartObject) {
+        frame.type = Impl::NodeType::StartArray;
+    }
+}
+
+void CborOutputArchive::makeDefiniteArray(std::uint64_t count)
+{
+    auto &frame = m_impl->nodeStack.back();
+    frame.type = Impl::NodeType::StartDefiniteArray;
+    frame.arrayCount = count;
 }
 
 void CborOutputArchive::writeName()
@@ -1634,6 +1658,70 @@ void CborInputArchive::loadSize(size_type &size)
     }
     m_impl->ensureIndexed(const_cast<Impl::Frame &>(frame));
     size = static_cast<size_type>(frame.entries.size());
+}
+
+bool CborInputArchive::isNextBinary() const
+{
+    if (m_impl->stack.empty()) {
+        return false;
+    }
+    auto &frame = const_cast<Impl::Frame &>(m_impl->stack.back());
+    if (frame.kind == Impl::FrameKind::Missing) {
+        return false;
+    }
+
+    std::uint8_t const *it = nullptr;
+    if (frame.kind == Impl::FrameKind::Array) {
+        if (frame.definite && frame.remaining == 0) {
+            return false;
+        }
+        if (frame.cursor >= m_impl->end) {
+            return false;
+        }
+        if (!frame.definite && isBreakCode(*frame.cursor)) {
+            return false;
+        }
+        it = frame.cursor;
+    }
+    else {
+        if (!frame.indexed) {
+            if (m_impl->hasNextName) {
+                if (m_impl->peekNextMapKey(frame) &&
+                    frame.peekedKey == m_impl->nextName)
+                {
+                    it = frame.peekedValPtr;
+                }
+                else {
+                    m_impl->ensureIndexed(frame);
+                }
+            }
+            else {
+                if (!m_impl->peekNextMapKey(frame)) {
+                    return false;
+                }
+                it = frame.peekedValPtr;
+            }
+        }
+        if (it == nullptr) {
+            if (m_impl->hasNextName) {
+                for (auto const &entry : frame.entries) {
+                    if (entry.key == m_impl->nextName) {
+                        it = entry.valPtr;
+                        break;
+                    }
+                }
+            }
+            else if (frame.entryIndex < frame.entries.size()) {
+                it = frame.entries[frame.entryIndex].valPtr;
+            }
+        }
+    }
+
+    if (it == nullptr) {
+        return false;
+    }
+    skipTags(it, m_impl->end);
+    return it < m_impl->end && getMajorType(*it) == major::bstr;
 }
 
 std::shared_ptr<void> CborInputArchive::getSharedPointer(std::uint32_t id)

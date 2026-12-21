@@ -187,7 +187,7 @@ auto CEREAL_SERIALIZE_FUNCTION_NAME(Archive& ar, T& t)
 {
     [&]<std::size_t... Is>(std::index_sequence<Is...>)
     {
-        (ar(cereal::make_nvp<Archive>(
+        (ar(cereal::make_nvp(
             boost::pfr::get_name<Is, T>().data(),
             boost::pfr::get<Is>(t)
         )), ...);

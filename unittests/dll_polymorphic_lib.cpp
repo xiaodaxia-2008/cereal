@@ -60,8 +60,26 @@ std::shared_ptr<Base> makeLeaf(int id, int midVal, std::string name)
 {
     return std::make_shared<Leaf>(id, midVal, std::move(name));
 }
+
+VersionedFwdOnly::VersionedFwdOnly(int val) : m_value(val) {}
+
+void VersionedFwdOnly::save(cereal::CborOutputArchive &ar,
+                            std::uint32_t version) const
+{
+    ar(cereal::make_nvp("value", m_value),
+       cereal::make_nvp("saved_version", version));
+}
+
+void VersionedFwdOnly::load(cereal::CborInputArchive &ar, std::uint32_t version)
+{
+    m_seenVersion = version;
+    std::uint32_t savedVersion = 0;
+    ar(cereal::make_nvp("value", m_value),
+       cereal::make_nvp("saved_version", savedVersion));
+}
 } // namespace dlltest
 
+CEREAL_CLASS_VERSION(dlltest::VersionedFwdOnly, 7)
 CEREAL_REGISTER_TYPE_WITH_NAME(dlltest::Leaf, "dlltest::LeafNew")
 CEREAL_REGISTER_TYPE_ALIAS(dlltest::Leaf, "dlltest::LeafOld")
 CEREAL_REGISTER_POLYMORPHIC_RELATION(dlltest::Base, dlltest::Mid)

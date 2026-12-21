@@ -334,20 +334,9 @@ public:
     using is_loading = std::false_type;
     using is_saving = std::true_type;
 
-    class Options
-    {
-    public:
-        static Options Default()
-        {
-            return Options();
-        }
-    };
+    CEREAL_EXPORT explicit CborOutputArchive(std::ostream &stream);
 
-    CEREAL_EXPORT explicit CborOutputArchive(
-        std::ostream &stream, Options const & = Options::Default());
-
-    CEREAL_EXPORT explicit CborOutputArchive(
-        std::vector<std::byte> &buffer, Options const & = Options::Default());
+    CEREAL_EXPORT explicit CborOutputArchive(std::vector<std::byte> &buffer);
 
     CEREAL_EXPORT ~CborOutputArchive() noexcept;
 
@@ -366,6 +355,7 @@ public:
     CEREAL_EXPORT void startNode();
     CEREAL_EXPORT void finishNode();
     CEREAL_EXPORT void makeArray();
+    CEREAL_EXPORT void makeDefiniteArray(std::uint64_t count);
     CEREAL_EXPORT void writeName();
 
     CEREAL_EXPORT void setNextName(std::string_view name);
@@ -384,38 +374,6 @@ public:
     CEREAL_EXPORT void saveBinaryValue(void const *data, std::size_t size);
     CEREAL_EXPORT void saveBinaryValue(void const *data, std::size_t size,
                                        char const *name);
-
-    // Compatibility saveValue overloads
-    void saveValue(bool b) { saveBool(b); }
-    void saveValue(float f) { saveFloat(f); }
-    void saveValue(double d) { saveDouble(d); }
-    void saveValue(long double ld) { saveLongDouble(ld); }
-    void saveValue(std::string const &s) { saveString(s); }
-    void saveValue(std::string_view s) { saveString(s); }
-    void saveValue(char const *s)
-    {
-        saveString(s ? std::string_view(s) : std::string_view{});
-    }
-    void saveValue(std::nullptr_t) { saveNull(); }
-
-    template <class T>
-        requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
-    void saveValue(T val)
-    {
-        if constexpr (std::is_signed_v<T>) {
-            saveInt(static_cast<std::int64_t>(val));
-        }
-        else {
-            saveUint(static_cast<std::uint64_t>(val));
-        }
-    }
-
-    template <class CharT, class Traits, class Alloc>
-        requires(!std::is_same_v<CharT, char>)
-    void saveValue(std::basic_string<CharT, Traits, Alloc> const &s)
-    {
-        saveBinaryValue(s.data(), s.size() * sizeof(CharT));
-    }
 
     //! @internal
     CEREAL_EXPORT std::uint32_t
@@ -611,27 +569,8 @@ public:
 
     CEREAL_EXPORT void loadSize(size_type &size);
 
-    // Compatibility loadValue overloads
-    void loadValue(bool &val) { loadBool(val); }
-    void loadValue(float &val) { loadFloat(val); }
-    void loadValue(double &val) { loadDouble(val); }
-    void loadValue(long double &val) { loadLongDouble(val); }
-    void loadValue(std::string &val) { loadString(val); }
-    void loadValue(std::nullptr_t &) { loadNull(); }
-
-    template <class T>
-        requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
-    void loadValue(T &val)
-    {
-        loadArithmetic(val);
-    }
-
-    template <class CharT, class Traits, class Alloc>
-        requires(!std::is_same_v<CharT, char>)
-    void loadValue(std::basic_string<CharT, Traits, Alloc> &val)
-    {
-        loadWideString(val);
-    }
+    //! @internal
+    CEREAL_EXPORT bool isNextBinary() const;
 
     //! @internal
     CEREAL_EXPORT std::shared_ptr<void> getSharedPointer(std::uint32_t id);
